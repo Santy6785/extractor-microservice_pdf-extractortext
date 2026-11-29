@@ -67,14 +67,14 @@ docker compose exec --index 1 extractor python -c "import urllib.request,json;r=
 
 Los números se cargan aquí tras ejecutar las corridas. Por ahora, todos los valores son **PENDIENTE**.
 
-| Config | p50 (ms) | p95 (ms) | Throughput (rps) | Hit-rate | Errores conex. | CPU (avg) |
-|---|---|---|---|---|---|---|
-| F_none_carga | PENDIENTE | PENDIENTE | PENDIENTE | N/A | PENDIENTE | PENDIENTE |
-| F_none_sat | PENDIENTE | PENDIENTE | PENDIENTE | N/A | PENDIENTE | PENDIENTE |
-| F_local_carga | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
-| F_local_sat | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
-| F_redis_carga | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
-| F_redis_sat | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| Config | p50 (ms) | p95 (ms) | Throughput (rps) | ?xito (200) | 429 | Hit-rate | Errores conex. |
+|---|---|---|---|---|---|---|---|
+| F_none_carga (15 rps) | 50.83 | 4583.00 | 14.22 | 94.67% (426/450) | 24 | N/A | 0 |
+| F_none_sat (80 rps) | 850.20 | 3915.00 | 35.96 | 46.21% (1109/2400) | 1291 | N/A | 0 |
+| F_local_carga (15 rps) | 97.00 | 3537.00 | 14.88 | 99.11% (446/450) | 4 | 75.00% (18 hit / 4 miss / 2 coalesced) | 0 |
+| F_local_sat (80 rps) | 678.43 | 3204.00 | 41.97 | 54.44% (1301/2400) | 1089 | ? | 0 |
+| F_redis_carga (15 rps) | 107.38 | 2966.00 | 14.95 | 99.56% (448/450) | 2 | 95.63% (153 hit / 4 miss / 3 coalesced) | 0 |
+| F_redis_sat (80 rps) | 632.92 | 2730.00 | 37.43 | 48.08% (1154/2400) | 1246 | ? | 0 |
 
 ## Criterios de decisión
 

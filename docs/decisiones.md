@@ -75,7 +75,7 @@
 
 ## ADR-007: Backend de caché pluggable (local / redis / none)
 
-**Estado:** aceptada (decision condicionada al benchmark).
+**Estado:** aceptada.
 
 **Contexto:** ADR-003 define un caché LRU local por réplica sin TTL ni límite de bytes. Se necesita soportar Redis para compartir caché entre réplicas, y modo `none` para deshabilitar el caché completamente. Además se requieren TTL, límite por bytes de Markdown almacenado y single-flight para evitar cómputos duplicados de la misma clave.
 
