@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 
+from app.core.trace import set_trace_field
 from app.dtos.extraction import ExtractResponse
 from app.infrastructure.pdf_reader import InfraExtractionError, extract_text
 from app.services import cache
@@ -37,8 +38,12 @@ def extract_pdf_text(pdf_bytes: bytes) -> ExtractResponse:
     cache_key = hashlib.sha256(raw_bytes).hexdigest()
 
     cached = cache.get(cache_key)
+    if cache.default_cache.max_size <= 0:
+        set_trace_field("cache", "disabled")
     if cached is not None:
+        set_trace_field("cache", "hit")
         return cached
+    set_trace_field("cache", "miss")
 
     try:
         extracted_text, page_count = extract_text(pdf_bytes)

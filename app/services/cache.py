@@ -21,6 +21,8 @@ class LRUCache:
         self._explicit_max_size = max_size
         self._cache: OrderedDict[str, ExtractResponse] = OrderedDict()
         self._lock = threading.Lock()
+        self.hits: int = 0
+        self.misses: int = 0
 
     @property
     def max_size(self) -> int:
@@ -44,7 +46,9 @@ class LRUCache:
             if self.max_size <= 0:
                 return None
             if key not in self._cache:
+                self.misses += 1
                 return None
+            self.hits += 1
             self._cache.move_to_end(key)
             return self._cache[key]
 
@@ -65,6 +69,12 @@ class LRUCache:
         """Clear all entries from the cache."""
         with self._lock:
             self._cache.clear()
+
+    def reset_stats(self) -> None:
+        """Reset hit/miss counters to zero."""
+        with self._lock:
+            self.hits = 0
+            self.misses = 0
 
     def __len__(self) -> int:
         with self._lock:

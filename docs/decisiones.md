@@ -52,3 +52,18 @@
 **Decisión:** un PDF que no se puede abrir (`kind="corrupt"`) o que requiere contraseña (`kind="encrypted"`) devuelve 422. El 400 queda para errores de la petición: falta el campo `file` o no empieza con `%PDF-`.
 
 **Referencia:** `app/infrastructure/pdf_reader.py`, `app/api/v1/endpoints.py` (`except InfraExtractionError`).
+
+## ADR-006: Diagnóstico y control interno bajo /internal/
+
+**Estado:** aceptada.
+
+**Contexto:** se necesitan endpoints de observabilidad y control de ciclo de vida que no formen parte del contrato público de extracción ni sean expuestos por Traefik.
+
+**Decisión:**
+- Endpoints bajo `/internal/` (trace, metrics, lifecycle/pause, lifecycle/resume, lifecycle/shutdown), montados directamente en la app FastAPI sin prefijo `/api/v1`.
+- Protegidos por `INTERNAL_TOKEN` (secreto compartido, vacío = deshabilitado → 404).
+- `pause` no interrumpe extracciones activas ni las ya en cola; solo rechaza nuevas con 503.
+- Apagado nativo de uvicorn con drenaje en el lifespan; eliminación de `sys.exit` y `add_signal_handler` de `app/core/signals.py`.
+- 429 para timeout de cola (no 504), porque la petición nunca empezó a procesarse.
+
+**Consecuencias:**

@@ -104,6 +104,9 @@ Leídas por `app/core/config.py`. Los valores por defecto del código y los del 
 | `EXTRACT_MAX_QUEUE` | 8 | 8 | Requests esperando en la cola antes de 429 inmediato |
 | `EXTRACT_CACHE_SIZE` | 32 | 32 | Entradas del caché por sha256, por réplica (0 lo desactiva) |
 | `PDF_MAX_FILE_SIZE_MB` | 50 | 50 | Tamaño máximo del PDF; por encima, 413 |
+| `INTERNAL_TOKEN` | (vacío) | — | Token para endpoints `/internal/*`; vacío los deshabilita |
+| `SHUTDOWN_DRAIN_TIMEOUT` | 25 | 25 | Segundos de drenaje al apagar |
+| `TRACE_BUFFER_SIZE` | 200 | 200 | Capacidad del buffer de trazas en memoria |
 
 Para cambiar un valor sin editar archivos: `$env:EXTRACT_CACHE_SIZE = "0"` antes de `docker compose up`.
 
@@ -129,4 +132,32 @@ Los puertos de persistencia, orquestador y frontend están en sus propios repos,
 
 ## Health
 
-`GET /health` devuelve `{"status": "ok"}` de forma fija. **No verifica nada**: no refleja réplicas caídas ni el estado del semáforo.
+`GET /health` y `GET /health/live` devuelven `{"status": "ok"}` con 200.
+
+`GET /health/ready` verifica el estado real del servicio:
+- `lifecycle`: `running`, `paused` o `draining`
+- `pymupdf`: `ok` si pymupdf está disponible, `error` si no
+- `active_extractions`: cuántas extracciones están en vuelo
+- `queue_waiting`: cuántas peticiones esperan en la cola
+- `queue_max`: tamaño máximo de la cola
+- `concurrency`: extracciones paralelas por réplica
+
+Devuelve 200 si `lifecycle == "running"` y pymupdf está disponible. Devuelve 503 con `Retry-After: 5` si está apagando, pausado, o pymupdf no está disponible. La saturación de la cola **no** hace que el servicio se considere no listo.
+
+## Diagnóstico y control interno
+
+Los endpoints bajo `/internal/` son para diagnóstico y control operativo. **No deben exponerse en Traefik**.
+
+- Requieren el header `x-internal-token` con el valor de `INTERNAL_TOKEN`.
+- Si `INTERNAL_TOKEN` está vacío, todos devuelven 404 (deshabilitados por defecto).
+- `pause`, `resume` y `shutdown` afectan solo a la réplica que responde. Con escalado de múltiples réplicas (ej. 5 en Docker), la llamada puede llegar a cualquier réplica según el balanceador de rutas.
+
+| Endpoint | Método | Descripción |
+|---|---|---|
+| `/internal/trace` | GET | Últimos registros de traza (route, status, error_kind, cache, etc.) |
+| `/internal/metrics` | GET | Métricas internas: HTTP por ruta, errores por tipo, latencia de extracción, caché |
+| `/internal/lifecycle/pause` | POST | Rechaza nuevas extracciones con 503 (no interrumpe activas ni en cola) |
+| `/internal/lifecycle/resume` | POST | Reanuda aceptación de nuevas extracciones |
+| `/internal/lifecycle/shutdown` | POST | Inicia drenaje y autodestruye la réplica tras `SHUTDOWN_DRAIN_TIMEOUT` |
+
+Para apuntar a una réplica específica en lugar de dejar que el balanceador elija una al azar, se puede invocar directamente por nombre de contenedor (http://<proyecto>-api-1:80/internal/... o docker compose exec api ...).

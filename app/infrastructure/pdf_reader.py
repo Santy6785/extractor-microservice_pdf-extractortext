@@ -22,6 +22,14 @@ class InfraExtractionError(Exception):
         self.kind = kind
 
 
+def is_available() -> bool:
+    """Devuelve True si pymupdf.open está disponible y es invocable."""
+    try:
+        return callable(getattr(pymupdf, "open", None))
+    except Exception:
+        return False
+
+
 def extract_text(pdf_bytes: bytes) -> tuple[str, int]:
     """Extract raw text from PDF bytes using pymupdf.
 
