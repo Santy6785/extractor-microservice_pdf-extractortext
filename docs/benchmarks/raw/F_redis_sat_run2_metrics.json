@@ -3,7 +3,7 @@
         "replica":  1,
         "metrics":  {
                         "lifecycle":  "running",
-                        "active_extractions":  3,
+                        "active_extractions":  0,
                         "queue_waiting":  0,
                         "queue_max":  8,
                         "concurrency":  3,
@@ -12,37 +12,35 @@
                                       "misses":  0,
                                       "size":  0,
                                       "max_size":  32,
-                                      "hit":  0,
-                                      "miss":  0,
-                                      "coalesced":  2,
-                                      "bypass":  11,
-                                      "error":  3,
+                                      "hit":  14,
+                                      "miss":  3,
+                                      "coalesced":  0,
+                                      "bypass":  0,
+                                      "error":  0,
                                       "disabled":  0
                                   },
                         "http_requests":  {
                                               "health 200":  2,
-                                              "/extract 429":  377,
-                                              "/extract 200":  16,
-                                              "/extract 400":  18
+                                              "/extract 429":  321,
+                                              "/extract 200":  17
                                           },
                         "errors":  {
-                                       "queue_full":  354,
-                                       "queue_timeout":  23,
-                                       "internal":  18
+                                       "queue_full":  313,
+                                       "queue_timeout":  8
                                    },
                         "extract_latency":  {
-                                                "count":  16,
-                                                "sum_seconds":  84.38088615900051,
-                                                "max_seconds":  22.150865628005704,
+                                                "count":  17,
+                                                "sum_seconds":  20.584779111020907,
+                                                "max_seconds":  11.80893275699782,
                                                 "buckets":  {
-                                                                "0.1":  0,
-                                                                "0.25":  0,
+                                                                "0.1":  12,
+                                                                "0.25":  1,
                                                                 "0.5":  1,
-                                                                "1":  4,
-                                                                "2":  3,
-                                                                "5":  5,
+                                                                "1":  0,
+                                                                "2":  0,
+                                                                "5":  2,
                                                                 "10":  0,
-                                                                "30":  3,
+                                                                "30":  1,
                                                                 "+Inf":  0
                                                             }
                                             }
@@ -52,7 +50,7 @@
         "replica":  2,
         "metrics":  {
                         "lifecycle":  "running",
-                        "active_extractions":  1,
+                        "active_extractions":  0,
                         "queue_waiting":  0,
                         "queue_max":  8,
                         "concurrency":  3,
@@ -61,36 +59,34 @@
                                       "misses":  0,
                                       "size":  0,
                                       "max_size":  32,
-                                      "hit":  0,
-                                      "miss":  0,
+                                      "hit":  15,
+                                      "miss":  2,
                                       "coalesced":  1,
-                                      "bypass":  19,
-                                      "error":  1,
+                                      "bypass":  0,
+                                      "error":  0,
                                       "disabled":  0
                                   },
                         "http_requests":  {
-                                              "health 200":  4,
-                                              "/extract 429":  263,
-                                              "/extract 200":  21,
-                                              "/extract 400":  30
+                                              "health 200":  2,
+                                              "/extract 429":  317,
+                                              "/extract 200":  18
                                           },
                         "errors":  {
-                                       "queue_full":  250,
-                                       "queue_timeout":  13,
-                                       "internal":  30
+                                       "queue_full":  309,
+                                       "queue_timeout":  8
                                    },
                         "extract_latency":  {
-                                                "count":  21,
-                                                "sum_seconds":  54.306320747004065,
-                                                "max_seconds":  20.58556385400152,
+                                                "count":  18,
+                                                "sum_seconds":  34.84681206099776,
+                                                "max_seconds":  11.749487361004867,
                                                 "buckets":  {
-                                                                "0.1":  0,
-                                                                "0.25":  0,
-                                                                "0.5":  4,
-                                                                "1":  10,
-                                                                "2":  3,
-                                                                "5":  2,
-                                                                "10":  0,
+                                                                "0.1":  8,
+                                                                "0.25":  6,
+                                                                "0.5":  0,
+                                                                "1":  1,
+                                                                "2":  0,
+                                                                "5":  0,
+                                                                "10":  1,
                                                                 "30":  2,
                                                                 "+Inf":  0
                                                             }
@@ -110,35 +106,33 @@
                                       "misses":  0,
                                       "size":  0,
                                       "max_size":  32,
-                                      "hit":  0,
-                                      "miss":  0,
-                                      "coalesced":  2,
-                                      "bypass":  11,
-                                      "error":  1,
+                                      "hit":  14,
+                                      "miss":  3,
+                                      "coalesced":  0,
+                                      "bypass":  0,
+                                      "error":  0,
                                       "disabled":  0
                                   },
                         "http_requests":  {
-                                              "health 200":  3,
-                                              "/extract 429":  198,
-                                              "/extract 200":  14,
-                                              "/extract 400":  14
+                                              "health 200":  2,
+                                              "/extract 429":  252,
+                                              "/extract 200":  17
                                           },
                         "errors":  {
-                                       "queue_full":  190,
-                                       "queue_timeout":  8,
-                                       "internal":  14
+                                       "queue_full":  244,
+                                       "queue_timeout":  8
                                    },
                         "extract_latency":  {
-                                                "count":  14,
-                                                "sum_seconds":  65.53014104101021,
-                                                "max_seconds":  25.29263599999831,
+                                                "count":  17,
+                                                "sum_seconds":  25.302854879002552,
+                                                "max_seconds":  11.422263404994737,
                                                 "buckets":  {
-                                                                "0.1":  0,
-                                                                "0.25":  1,
+                                                                "0.1":  10,
+                                                                "0.25":  4,
                                                                 "0.5":  0,
-                                                                "1":  4,
-                                                                "2":  4,
-                                                                "5":  3,
+                                                                "1":  0,
+                                                                "2":  0,
+                                                                "5":  1,
                                                                 "10":  0,
                                                                 "30":  2,
                                                                 "+Inf":  0
@@ -150,7 +144,7 @@
         "replica":  4,
         "metrics":  {
                         "lifecycle":  "running",
-                        "active_extractions":  2,
+                        "active_extractions":  0,
                         "queue_waiting":  0,
                         "queue_max":  8,
                         "concurrency":  3,
@@ -159,37 +153,35 @@
                                       "misses":  0,
                                       "size":  0,
                                       "max_size":  32,
-                                      "hit":  0,
-                                      "miss":  0,
-                                      "coalesced":  4,
-                                      "bypass":  22,
-                                      "error":  1,
+                                      "hit":  16,
+                                      "miss":  3,
+                                      "coalesced":  0,
+                                      "bypass":  0,
+                                      "error":  0,
                                       "disabled":  0
                                   },
                         "http_requests":  {
-                                              "health 200":  4,
-                                              "/extract 429":  377,
-                                              "/extract 200":  27,
-                                              "/extract 400":  23
+                                              "health 200":  2,
+                                              "/extract 429":  376,
+                                              "/extract 200":  19
                                           },
                         "errors":  {
-                                       "queue_full":  364,
-                                       "queue_timeout":  13,
-                                       "internal":  23
+                                       "queue_full":  368,
+                                       "queue_timeout":  8
                                    },
                         "extract_latency":  {
-                                                "count":  27,
-                                                "sum_seconds":  63.026242133026244,
-                                                "max_seconds":  24.674709091996192,
+                                                "count":  19,
+                                                "sum_seconds":  39.688047735980945,
+                                                "max_seconds":  13.424397447997762,
                                                 "buckets":  {
-                                                                "0.1":  0,
-                                                                "0.25":  2,
-                                                                "0.5":  7,
-                                                                "1":  7,
-                                                                "2":  6,
-                                                                "5":  3,
+                                                                "0.1":  12,
+                                                                "0.25":  1,
+                                                                "0.5":  2,
+                                                                "1":  0,
+                                                                "2":  1,
+                                                                "5":  0,
                                                                 "10":  0,
-                                                                "30":  2,
+                                                                "30":  3,
                                                                 "+Inf":  0
                                                             }
                                             }
@@ -208,34 +200,32 @@
                                       "misses":  0,
                                       "size":  0,
                                       "max_size":  32,
-                                      "hit":  0,
-                                      "miss":  0,
-                                      "coalesced":  1,
-                                      "bypass":  8,
-                                      "error":  1,
+                                      "hit":  11,
+                                      "miss":  3,
+                                      "coalesced":  0,
+                                      "bypass":  0,
+                                      "error":  0,
                                       "disabled":  0
                                   },
                         "http_requests":  {
-                                              "health 200":  3,
-                                              "/extract 429":  201,
-                                              "/extract 200":  10,
-                                              "/extract 400":  5
+                                              "health 200":  2,
+                                              "/extract 429":  249,
+                                              "/extract 200":  14
                                           },
                         "errors":  {
-                                       "queue_full":  192,
-                                       "queue_timeout":  9,
-                                       "internal":  5
+                                       "queue_full":  241,
+                                       "queue_timeout":  8
                                    },
                         "extract_latency":  {
-                                                "count":  10,
-                                                "sum_seconds":  59.92613125999924,
-                                                "max_seconds":  25.362374971002282,
+                                                "count":  14,
+                                                "sum_seconds":  34.20194592701591,
+                                                "max_seconds":  15.348223041000892,
                                                 "buckets":  {
-                                                                "0.1":  0,
-                                                                "0.25":  0,
-                                                                "0.5":  2,
-                                                                "1":  3,
-                                                                "2":  2,
+                                                                "0.1":  10,
+                                                                "0.25":  1,
+                                                                "0.5":  0,
+                                                                "1":  0,
+                                                                "2":  0,
                                                                 "5":  1,
                                                                 "10":  0,
                                                                 "30":  2,

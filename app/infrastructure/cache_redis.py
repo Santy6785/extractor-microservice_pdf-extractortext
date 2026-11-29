@@ -1,4 +1,4 @@
-"""Redis cache backend with fail-open resilience.
+﻿"""Redis cache backend with fail-open resilience.
 
 This is the only module in the repository that imports ``redis``.
 Redis failures never propagate: ``lookup`` and ``store`` return a status
@@ -62,7 +62,7 @@ class RedisCacheBackend:
             if self._client is None:
                 if not self._settings.REDIS_URL:
                     raise RuntimeError("No Redis client configured and REDIS_URL is empty")
-                self._client = redis.Redis(
+                self._client = redis.Redis.from_url(
                     url=self._settings.REDIS_URL,
                     socket_connect_timeout=self._settings.REDIS_CONNECT_TIMEOUT,
                     socket_timeout=self._settings.REDIS_TIMEOUT,
