@@ -12,6 +12,7 @@ Does NOT import FastAPI or Starlette.
 from __future__ import annotations
 
 from app.core.trace import set_trace_field
+from app.core.metrics import metrics
 from app.dtos.extraction import ExtractResponse
 from app.infrastructure.pdf_reader import InfraExtractionError, extract_text
 from app.services import cache
@@ -43,10 +44,12 @@ def extract_pdf_text(pdf_bytes: bytes) -> ExtractResponse:
 
     if backend is None:
         set_trace_field("cache", "disabled")
+        metrics.inc_cache("disabled")
     else:
         cached = backend.get(key)
         if cached is not None:
             set_trace_field("cache", "hit")
+            metrics.inc_cache("hit")
             return cached
 
     def compute() -> ExtractResponse:
@@ -71,8 +74,10 @@ def extract_pdf_text(pdf_bytes: bytes) -> ExtractResponse:
 
     if backend is None:
         set_trace_field("cache", "disabled")
+        metrics.inc_cache("disabled")
         return compute()
 
     result, status = inflight.run(key, compute)
     set_trace_field("cache", status)
+    metrics.inc_cache(status)
     return result

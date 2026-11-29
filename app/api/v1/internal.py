@@ -43,6 +43,8 @@ async def internal_trace(request: Request, limit: int = Query(50, ge=1, le=200))
 async def internal_metrics(request: Request) -> dict:
     _require_token(request)
     c = cache.default_cache
+    snap = metrics.snapshot()
+    cache_metrics = snap.pop("cache", {})
     return {
         "lifecycle": lifecycle.mode,
         "active_extractions": lifecycle.active,
@@ -54,8 +56,9 @@ async def internal_metrics(request: Request) -> dict:
             "misses": c.misses,
             "size": len(c),
             "max_size": c.max_size,
+            **cache_metrics,
         },
-        **metrics.snapshot(),
+        **snap,
     }
 
 

@@ -6,7 +6,7 @@ import pytest
 
 from app.dtos.extraction import ExtractResponse
 from app.services import cache
-from app.services.cache import LRUCache
+from app.services.cache import LRUCache, extractor_version, make_cache_key
 from app.services.extraction import extract_pdf_text
 
 pdf_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "stress", "pdfs"))
@@ -22,7 +22,8 @@ def test_cache_hit_returns_same_result_real_pdf():
     with open(real_pdf_path, "rb") as f:
         pdf_bytes = f.read()
 
-    key = hashlib.sha256(pdf_bytes).hexdigest()
+    version = extractor_version()
+    key = make_cache_key(pdf_bytes, version)
     assert cache.get(key) is None
 
     # First extraction: cache miss -> extracted and stored
