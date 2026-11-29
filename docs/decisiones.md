@@ -24,7 +24,7 @@
 
 ## ADR-003: Caché de resultados por sha256, por réplica
 
-**Estado:** aceptada.
+**Estado:** parcialmente superada por ADR-007.
 
 **Contexto:** el mismo PDF se pide muchas veces en la prueba de carga. Extraer cuesta CPU y la clave del caché es el contenido del archivo.
 
@@ -34,6 +34,8 @@
 - El caché no se comparte entre réplicas. Una réplica fría paga la extracción completa la primera vez.
 - Sin TTL. La memoria crece hasta el tope de entradas.
 - Pendiente de confirmar con el profesor si el caché es válido para el puntaje extra. Si no lo es, se mide con `EXTRACT_CACHE_SIZE=0` (corrida E1).
+
+**Nota:** ADR-007 extiende esta decisión con backends pluggables (local/redis/none), TTL, límite por bytes y single-flight.
 
 ## ADR-004: El semáforo se adquiere antes de leer el body
 
@@ -67,3 +69,29 @@
 - 429 para timeout de cola (no 504), porque la petición nunca empezó a procesarse.
 
 **Consecuencias:**
+- Cada réplica gestiona su propio lifecycle de forma independiente.
+- Con el nombre de servicio Docker, una llamada a `/internal/*` puede caer en cualquier réplica del escalado.
+- Los endpoints `/internal/*` no deben agregarse a las labels de Traefik ni a ningún router público.
+
+## ADR-007: Backend de caché pluggable (local / redis / none)
+
+**Estado:** aceptada (decision condicionada al benchmark).
+
+**Contexto:** ADR-003 define un caché LRU local por réplica sin TTL ni límite de bytes. Se necesita soportar Redis para compartir caché entre réplicas, y modo `none` para deshabilitar el caché completamente. Además se requieren TTL, límite por bytes de Markdown almacenado y single-flight para evitar cómputos duplicados de la misma clave.
+
+**Opciones evaluadas:**
+1. **none**: Sin caché. Cada petición paga la extracción completa. Más simple, pero mayor uso de CPU.
+2. **local**: LRU en memoria por réplica (extensión de ADR-003). Clave versionada (`md1+pymupdf-<ver>`), TTL, límite por bytes (`EXTRACT_CACHE_MAX_BYTES`), single-flight vía `InFlight`. Fail-safe: no depende de servicios externos.
+3. **redis**: Caché compartido entre réplicas mediante Redis. Prefijo `pdfx:cache:`, TTL, serialización JSON. Fail-open: cualquier error de Redis se loguea como warning y la extracción continúa sin caché. Cooldown tras fallos para evitar reintentos en cadena.
+
+**Decisión:** Se implementan los tres backends. El backend activo se elige con `EXTRACT_CACHE_BACKEND`. La decisión final (cuál usar en producción) queda condicionada al benchmark F (`docs/benchmarks/F_PLAN.md`).
+
+**Consecuencias:**
+- `none`: sin sobrecarga de caché, pero sin beneficios de hit-rate.
+- `local`: hit-rate por réplica, sin dependencias externas, memoria limitada por `EXTRACT_CACHE_MAX_BYTES`.
+- `redis`: hit-rate compartido entre réplicas, depende de disponibilidad de Redis (fail-open).
+- La clave de caché incluye la versión del extractor (`md1+pymupdf-<ver>`) para invalidar al actualizar pymupdf.
+- Los errores de extracción nunca se cachean.
+- Los valores del campo `cache` en trazas: `hit`, `miss`, `coalesced`, `disabled`, `bypass`, `error`.
+
+**Resultados:** PENDIENTE medición (ver `docs/benchmarks/F_PLAN.md`).

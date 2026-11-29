@@ -108,6 +108,13 @@ Leídas por `app/core/config.py`. Los defaults del código y los del compose coi
 | `INTERNAL_TOKEN` | (vacío) | — | Token para endpoints `/internal/*`; vacío los deshabilita |
 | `SHUTDOWN_DRAIN_TIMEOUT` | 25 | 25 | Segundos de drenaje al apagar |
 | `TRACE_BUFFER_SIZE` | 200 | 200 | Capacidad del buffer de trazas en memoria |
+| `EXTRACT_CACHE_BACKEND` | `local` | — | Backend de caché: `local`, `redis` o `none` |
+| `EXTRACT_CACHE_TTL` | 3600 s | — | TTL de entradas de caché (0 = sin expiración) |
+| `EXTRACT_CACHE_MAX_BYTES` | 268435456 | — | Límite de bytes de Markdown almacenado (backend local) |
+| `REDIS_URL` | (vacío) | — | URL de Redis (requerido si backend=redis) |
+| `REDIS_CONNECT_TIMEOUT` | 0.1 s | — | Timeout de conexión a Redis |
+| `REDIS_TIMEOUT` | 0.1 s | — | Timeout de operaciones Redis |
+| `REDIS_FAILURE_COOLDOWN` | 30 s | — | Segundos de cooldown tras fallo de Redis |
 
 Para cambiar un valor sin editar archivos: `$env:EXTRACT_CACHE_SIZE = "0"` antes de `docker compose up`.
 
