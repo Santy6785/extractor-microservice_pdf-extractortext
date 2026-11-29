@@ -1,10 +1,10 @@
-﻿Requests      [total, rate, throughput]         1598, 79.90, 1.30
-Duration      [total, attack, wait]             49.962s, 20s, 29.961s
-Latencies     [min, mean, 50, 90, 95, 99, max]  88.357ms, 19.143s, 18.646s, 29.347s, 30.001s, 30.02s, 30.099s
-Bytes In      [total, mean]                     5335536, 3338.88
-Bytes Out     [total, mean]                     5062648253, 3168115.30
-Success       [ratio]                           4.07%
-Status Codes  [code:count]                      0:100  200:65  429:1433  
+﻿Requests      [total, rate, throughput]         1600, 80.04, 1.89
+Duration      [total, attack, wait]             48.204s, 19.99s, 28.214s
+Latencies     [min, mean, 50, 90, 95, 99, max]  141.749ms, 17.194s, 16.391s, 29.482s, 30.002s, 30.011s, 30.063s
+Bytes In      [total, mean]                     6929122, 4330.70
+Bytes Out     [total, mean]                     5019520764, 3137200.48
+Success       [ratio]                           5.69%
+Status Codes  [code:count]                      0:123  200:91  429:1386  
 Error Set:
 429 Too Many Requests
 Post "http://extractor:80/extract": context deadline exceeded (Client.Timeout exceeded while awaiting headers)

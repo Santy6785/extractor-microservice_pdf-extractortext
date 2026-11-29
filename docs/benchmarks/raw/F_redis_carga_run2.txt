@@ -1,9 +1,9 @@
-﻿Requests      [total, rate, throughput]         160, 8.05, 7.51
-Duration      [total, attack, wait]             20.24s, 19.875s, 364.863ms
-Latencies     [min, mean, 50, 90, 95, 99, max]  22.83ms, 2.99s, 2.428s, 6.042s, 6.759s, 8.127s, 8.156s
-Bytes In      [total, mean]                     12271512, 76696.95
+﻿Requests      [total, rate, throughput]         160, 8.05, 3.78
+Duration      [total, attack, wait]             26.706s, 19.877s, 6.829s
+Latencies     [min, mean, 50, 90, 95, 99, max]  31.309ms, 6.6s, 7.951s, 12.49s, 13.761s, 15.448s, 16.376s
+Bytes In      [total, mean]                     8192669, 51204.18
 Bytes Out     [total, mean]                     548794000, 3429962.50
-Success       [ratio]                           95.00%
-Status Codes  [code:count]                      200:152  429:8  
+Success       [ratio]                           63.12%
+Status Codes  [code:count]                      200:101  429:59  
 Error Set:
 429 Too Many Requests
