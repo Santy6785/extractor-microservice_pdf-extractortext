@@ -82,11 +82,13 @@ docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:
 
 Una corrida vale solo si el log llega hasta `TOTAL RESULTS`.
 
-### Vegeta (50 req/s, 30 s, timeout 30 s)
+### Vegeta (<R> req/s, 30 s, timeout 30 s)
 
 ```powershell
-docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -v "${PWD}/tests/stress/pdfs:/pdfs" peterevans/vegeta sh -c "vegeta attack -targets=/s/vegeta_targets_docker.txt -rate=50 -duration=30s -timeout=30s | vegeta report" 2>&1 | Tee-Object docs\benchmarks\<nombre>.txt
+docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -v "${PWD}/tests/stress/pdfs:/pdfs" peterevans/vegeta sh -c "vegeta attack -targets=/s/vegeta_targets_docker.txt -rate=<R> -duration=30s -timeout=30s | vegeta report" 2>&1 | Tee-Object docs\benchmarks\<nombre>.txt
 ```
+
+`<R>` es la tasa de la corrida. Para el benchmark de caché (backends none / local / redis) el protocolo completo, con tasas, repeticiones y archivos, está en [`docs/benchmarks/F_PLAN.md`](docs/benchmarks/F_PLAN.md). Ese protocolo usa Vegeta, no k6.
 
 Para medir solo la cola sin caché (E1), levantá con `$env:EXTRACT_CACHE_SIZE = "0"` antes de `docker compose up`.
 

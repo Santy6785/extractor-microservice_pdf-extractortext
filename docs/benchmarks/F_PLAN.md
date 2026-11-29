@@ -1,83 +1,123 @@
-# Plan de benchmarks F: Comparativa de backends de caché
+# Plan de benchmarks F (v2): backends de caché none / local / redis
+
+## Estado
+
+Las corridas preliminares de `a296fe0` (`F_none_carga`, `F_local_carga`, `F_redis_carga`, `F_none_sat`, `F_local_sat`, `F_redis_sat`) **no son válidas** para decidir:
+
+- Las corridas "carga" tenían respuestas 429 (none: 24, local: 4, redis: 2). No cumplen el criterio de tasa sin 429.
+- El hit-rate no se guardó como JSON por réplica y no es reproducible desde los archivos.
+- Hay una sola repetición por configuración.
+
+Se conservan como registro. Los resultados válidos se cargan solo desde la ejecución de este protocolo.
 
 ## Objetivo
 
-Medir el impacto de los tres backends de caché (`none`, `local`, `redis`) bajo carga controlada y saturación, con 5 réplicas por configuración y la misma imagen Docker.
+Comparar `none`, `local` y `redis` con 5 réplicas, medir latencia, throughput, hit-rate, overhead del backend Redis y comportamiento con Redis caído.
+
+## Requisitos previos
+
+- Imagen `pdf-extraction-service:latest` construida desde este commit.
+- Stack levantado con 5 réplicas de `extractor` en `pdf-extractortext_pdf-network`.
+- Redis efímero para las corridas `redis`:
+  ```powershell
+  docker run -d --name bench-redis --network pdf-extractortext_pdf-network redis:7-alpine
+  ```
+  Redis no está en los compose del repo: su despliegue definitivo lo provee Orchestrator (issue #56). Este contenedor es solo para la medición.
+- `INTERNAL_TOKEN` definido en el entorno del stack (los comandos de métricas lo usan).
+- Antes de cada repetición: las 5 réplicas responden `200` en `/health/ready`.
+
+## Protocolo de limpieza entre repeticiones
+
+Cada repetición arranca con caché vacío y contadores en cero:
+
+1. `docker compose up -d --force-recreate extractor` (5 réplicas). Esperar `/health/ready` = 200 en todas.
+2. Para `redis`: `docker exec bench-redis redis-cli FLUSHALL`.
+3. Ejecutar la corrida de Vegeta.
+4. Al terminar, leer `/internal/metrics` de **cada** réplica (ver comando más abajo). Los contadores cubren solo esa corrida.
+
+## Tasas
+
+- **`*_sat`:** 80 rps, 30 s. Sobre el umbral de 429 en todas las configuraciones.
+- **`*_carga`:** tasa `R_carga`, fijada una sola vez con una rampa sobre `none` (5, 8, 10, 12 rps, 30 s cada una). Se elige la **más alta con 0 respuestas 429 y 0 errores de conexión**. Esa tasa se usa para `none`, `local` y `redis`.
+- `R_carga` = **PENDIENTE** (lo fija la rampa).
 
 ## Matriz de corridas
 
-| Configuración | Backend | Réplicas | Carga | Corrida | Descripción |
-|---|---|---|---|---|---|
-| F_none_carga | none | 5 | Por debajo del umbral de 429 | F_none_carga | Sin caché, carga normal |
-| F_none_sat | none | 5 | Saturación (sobre umbral 429) | F_none_sat | Sin caché, saturada |
-| F_local_carga | local | 5 | Por debajo del umbral de 429 | F_local_carga | Caché LRU local, carga normal |
-| F_local_sat | local | 5 | Saturación (sobre umbral 429) | F_local_sat | Caché LRU local, saturada |
-| F_redis_carga | redis | 5 | Por debajo del umbral de 429 | F_redis_carga | Caché Redis, carga normal |
-| F_redis_sat | redis | 5 | Saturación (sobre umbral 429) | F_redis_sat | Caché Redis, saturada |
+| Corrida | Backend | Tasa | Repeticiones | Archivo base |
+|---|---|---|---|---|
+| Rampa | none | 5, 8, 10, 12 rps | 1 | `F_rampa_none_<R>` |
+| carga | none / local / redis | `R_carga` | 3 c/u | `F_<cfg>_carga_r<n>` |
+| sat | none / local / redis | 80 rps | 3 c/u | `F_<cfg>_sat_r<n>` |
+| overhead | local / redis | 15 rps, solo hits | 3 c/u | `F_<cfg>_hits_r<n>` |
+| Redis caído | redis | `R_carga` | 3 | `F_redis_caido_r<n>` |
 
-## Configuración común
+Total: 1 rampa + 27 corridas de carga/saturación/overhead + 3 de Redis caído.
 
-- Imagen Docker: misma para todas las corridas (build desde este repositorio)
-- Réplicas: 5 por servicio (deploy.replicas: 5)
-- Red: `pdf-extractortext_pdf-network`
-- PDFs de prueba: los 4 PDFs de `tests/stress/pdfs/`
-- Variables de entorno por backend:
-  - `none`: `EXTRACT_CACHE_BACKEND=none`
-  - `local`: `EXTRACT_CACHE_BACKEND=local`, `EXTRACT_CACHE_SIZE=32`, `EXTRACT_CACHE_TTL=3600`
-  - `redis`: `EXTRACT_CACHE_BACKEND=redis`, `REDIS_URL=redis://<redis-host>:6379/0` (el esquema `redis://` es obligatorio).
-  - Redis no está definido en este repositorio: lo provee el Orchestrator (issue #56). Sin ese servicio, las corridas `F_redis_*` no pueden ejecutarse; no se reportan números para ellas hasta que exista.
+### Corrida de overhead (solo hits)
 
-- Umbral de 429 para las corridas `*_carga`: se fija con `F_none_carga`. Se sube la tasa de a escalones y se toma la más alta sin respuestas 429 ni errores de conexión. Esa tasa se reutiliza en `F_local_carga` y `F_redis_carga`.
+Calentar cada PDF una vez antes de medir (4 peticiones, una por archivo), y luego ejecutar 15 rps durante 30 s. Con 4 PDFs y caché compartido o por réplica, los 30 s posteriores son casi todo hits. El hit-rate debe ser ≥ 95 %; si no, la corrida no sirve.
 
-## Métricas a recopilar
+### Corrida Redis caído
 
-Por cada corrida:
-
-1. **p50 / p95 de latencia** (desde el reporte de k6 o Vegeta)
-2. **Throughput** (requests por segundo)
-3. **Hit-rate por réplica** (desde `GET /internal/metrics` → `cache.hit / (cache.hit + cache.miss)`; los contadores por resultado son los que cuentan para todos los backends, incluido Redis)
-4. **Errores de conexión** (conexiones rechazadas, timeouts)
-5. **CPU y memoria** (`docker stats` por contenedor de réplica)
-6. **Códigos de respuesta** (distribución 200/429/5xx)
-
-## Comandos de ejemplo
-
-### k6 (carga controlada)
+Mismo tráfico que `redis_carga`, con el contenedor Redis pausado durante toda la corrida:
 
 ```powershell
-docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -v "${PWD}/docs/benchmarks:/out" -w /s -e BASE_URL=http://extractor:80 grafana/k6 run --summary-export=/out/F_local_carga.json /s/k6_spike.js 2>&1 | Tee-Object docs\benchmarks\F_local_carga.txt
+docker pause bench-redis
+# ... corrida Vegeta ...
+docker unpause bench-redis
 ```
 
-Nota: el único script k6 del repositorio es `k6_spike.js`. Si se necesita una carga sostenida distinta, crear el script antes de correr la matriz y documentar su perfil aquí.
+`pause` hace que las conexiones den timeout (`REDIS_TIMEOUT`), que es el caso más costoso. Se puede sumar una variante con `docker stop` (conexión rechazada) como comparación.
 
-### Vegeta (saturación)
+## Comandos
+
+### Vegeta (carga, saturación, overhead, Redis caído)
+
+Reemplazar `<R>` por la tasa de la corrida. Los archivos quedan en `docs/benchmarks/F/`:
 
 ```powershell
-docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -v "${PWD}/tests/stress/pdfs:/pdfs" peterevans/vegeta sh -c "vegeta attack -targets=/s/vegeta_targets_docker.txt -rate=100 -duration=30s -timeout=30s | vegeta report" 2>&1 | Tee-Object docs\benchmarks\F_local_sat.txt
+New-Item -ItemType Directory -Force docs\benchmarks\F | Out-Null
+docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -v "${PWD}/tests/stress/pdfs:/pdfs" -v "${PWD}/docs/benchmarks/F:/out" peterevans/vegeta sh -c "vegeta attack -targets=/s/vegeta_targets_docker.txt -rate=<R> -duration=30s -timeout=30s -output=/out/<nombre>.bin && vegeta report -type=text /out/<nombre>.bin > /out/<nombre>.txt && vegeta report -type=json /out/<nombre>.bin > /out/<nombre>.json"
 ```
 
-### Hit-rate por réplica
+### Hit-rate por réplica (ejecutar para N = 1..5)
 
 ```powershell
-# La imagen python:3.11-slim no trae curl: se usa Python dentro del contenedor. Repetir por réplica con --index 1..5.
-docker compose exec --index 1 extractor python -c "import urllib.request,json;r=urllib.request.Request('http://localhost:80/internal/metrics',headers={'X-Internal-Token':'<token>'});c=json.load(urllib.request.urlopen(r))['cache'];t=c['hit']+c['miss'];print(round(100*c['hit']/t,2) if t else 0)"
+docker compose exec --index <N> extractor python -c "import urllib.request,json;r=urllib.request.Request('http://localhost:80/internal/metrics',headers={'X-Internal-Token':'<token>'});print(json.dumps(json.load(urllib.request.urlopen(r))['cache']))" | Out-File -Encoding utf8 docs\benchmarks\F\<nombre>_replica<N>.json
 ```
+
+Fórmula: `hit_rate = hit / (hit + miss)`. `coalesced`, `bypass`, `error` y `disabled` se reportan aparte y no entran en la fórmula.
+
+## Métricas
+
+Por repetición:
+
+1. p50, p95 y media de latencia; throughput (desde Vegeta).
+2. Éxito (200), respuestas 429 y 5xx, errores de conexión.
+3. Hit-rate por réplica y agregado de las 5 réplicas (suma de `hit` y de `miss`).
+4. Conteos `coalesced`, `bypass`, `error`.
+
+Por configuración, sobre las 3 repeticiones: **media ± desvío estándar muestral**.
+
+## Criterios de decisión (propuesta, a confirmar antes de medir)
+
+- **Redis se adopta como default** solo si, en `*_carga` y `*_sat`, reduce el p95 frente a `local` en más de la suma de los desvíos estándar, y en la corrida de hits el p50 de Redis no supera al de `local` en más de 5 ms.
+- **Si no se cumple**, el default queda en `local` y Redis es opt-in.
+- **Fail-open:** la corrida de Redis caído es válida solo si tiene 0 respuestas 5xx y el éxito es igual al de `redis_carga` dentro del desvío. Los contadores `bypass` y `error` deben ser > 0.
+- **`none`** sirve como línea base. Si `local` no mejora el p95 frente a `none`, el caché se considera opcional.
 
 ## Resultados
 
-Los números se cargan aquí tras ejecutar las corridas. Por ahora, todos los valores son **PENDIENTE**.
+Cargar aquí solo corridas válidas (con repeticiones y JSON de métricas adjuntos):
 
-| Config | p50 (ms) | p95 (ms) | Throughput (rps) | ?xito (200) | 429 | Hit-rate | Errores conex. |
-|---|---|---|---|---|---|---|---|
-| F_none_carga (15 rps) | 50.83 | 4583.00 | 14.22 | 94.67% (426/450) | 24 | N/A | 0 |
-| F_none_sat (80 rps) | 850.20 | 3915.00 | 35.96 | 46.21% (1109/2400) | 1291 | N/A | 0 |
-| F_local_carga (15 rps) | 97.00 | 3537.00 | 14.88 | 99.11% (446/450) | 4 | 75.00% (18 hit / 4 miss / 2 coalesced) | 0 |
-| F_local_sat (80 rps) | 678.43 | 3204.00 | 41.97 | 54.44% (1301/2400) | 1089 | ? | 0 |
-| F_redis_carga (15 rps) | 107.38 | 2966.00 | 14.95 | 99.56% (448/450) | 2 | 95.63% (153 hit / 4 miss / 3 coalesced) | 0 |
-| F_redis_sat (80 rps) | 632.92 | 2730.00 | 37.43 | 48.08% (1154/2400) | 1246 | ? | 0 |
-
-## Criterios de decisión
-
-- Si `local` reduce significativamente la latencia p95 y el hit-rate es alto, se adopta `local` como default.
-- Si `redis` muestra beneficios sobre `local` en hit-rate compartido entre réplicas, se considera para producción.
-- Si `none` tiene performance aceptable bajo carga, el caché puede ser opcional.
+| Config | Tasa | p50 (ms) | p95 (ms) | Throughput (rps) | Éxito 200 | 429 | Hit-rate (agregado) | Errores conex. |
+|---|---|---|---|---|---|---|---|---|
+| none carga | R_carga | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | N/A | PENDIENTE |
+| none sat | 80 | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | N/A | PENDIENTE |
+| local carga | R_carga | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| local sat | 80 | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| redis carga | R_carga | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| redis sat | 80 | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| local hits (overhead) | 15 | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| redis hits (overhead) | 15 | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE |
+| redis caído | R_carga | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | PENDIENTE | N/A | PENDIENTE |

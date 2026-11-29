@@ -75,7 +75,7 @@
 
 ## ADR-007: Backend de caché pluggable (local / redis / none)
 
-**Estado:** aceptada.
+**Estado:** propuesta, pendiente de medición válida (protocolo en `docs/benchmarks/F_PLAN.md` v2).
 
 **Contexto:** ADR-003 define un caché LRU local por réplica sin TTL ni límite de bytes. Se necesita soportar Redis para compartir caché entre réplicas, y modo `none` para deshabilitar el caché completamente. Además se requieren TTL, límite por bytes de Markdown almacenado y single-flight para evitar cómputos duplicados de la misma clave.
 
@@ -84,7 +84,7 @@
 2. **local**: LRU en memoria por réplica (extensión de ADR-003). Clave versionada (`md1+pymupdf-<ver>`), TTL, límite por bytes (`EXTRACT_CACHE_MAX_BYTES`), single-flight vía `InFlight`. Fail-safe: no depende de servicios externos.
 3. **redis**: Caché compartido entre réplicas mediante Redis. Prefijo `pdfx:cache:`, TTL, serialización JSON. Fail-open: cualquier error de Redis se loguea como warning y la extracción continúa sin caché. Cooldown tras fallos para evitar reintentos en cadena.
 
-**Decisión:** Se implementan los tres backends. El backend activo se elige con `EXTRACT_CACHE_BACKEND`. La decisión final (cuál usar en producción) queda condicionada al benchmark F (`docs/benchmarks/F_PLAN.md`).
+**Decisión:** Se implementan los tres backends. El backend activo se elige con `EXTRACT_CACHE_BACKEND`. Decisión provisional: el default sigue siendo `local` y `redis` es opt-in. Se confirma o cambia con las corridas válidas del protocolo v2, según los criterios de `F_PLAN.md`. Las corridas preliminares de `a296fe0` no cuentan.
 
 **Consecuencias:**
 - `none`: sin sobrecarga de caché, pero sin beneficios de hit-rate.
@@ -96,4 +96,4 @@
 - `/health/ready` reporta el estado conocido del backend (`redis:degraded` durante el cooldown). No hace ping a Redis en cada probe para no sumar latencia.
 - Un error de extracción (PDF inválido) no se cachea y la siguiente petición vuelve a intentarla. Lo mismo para el single-flight: si el cómputo falla, la clave queda libre.
 
-**Resultados:** PENDIENTE medición (ver `docs/benchmarks/F_PLAN.md`).
+**Resultados:** PENDIENTE medición con el protocolo v2 (ver `docs/benchmarks/F_PLAN.md`). Hasta entonces no hay números válidos para elegir backend.
