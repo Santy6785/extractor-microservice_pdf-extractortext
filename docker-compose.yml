@@ -3,6 +3,8 @@ services:
     build: .
     image: pdf-extraction-service
     restart: unless-stopped
+    entrypoint: ["/entrypoint-consul.sh"]
+    command: ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "80", "--no-access-log"]
     environment:
       - EXTRACT_CONCURRENCY=${EXTRACT_CONCURRENCY:-3}
       - EXTRACT_QUEUE_TIMEOUT=${EXTRACT_QUEUE_TIMEOUT:-10}
@@ -12,6 +14,16 @@ services:
       - INTERNAL_TOKEN=${INTERNAL_TOKEN:-}
       - SHUTDOWN_DRAIN_TIMEOUT=${SHUTDOWN_DRAIN_TIMEOUT:-25}
       - TRACE_BUFFER_SIZE=${TRACE_BUFFER_SIZE:-200}
+      - CONSUL_HTTP_ADDR=${CONSUL_HTTP_ADDR:-consul:8500}
+      - CONSUL_HTTP_TOKEN=${CONSUL_HTTP_TOKEN:-}
+      - SERVICE_NAME=${SERVICE_NAME:-extractor}
+      - SERVICE_PORT=${SERVICE_PORT:-80}
+      - SERVICE_HEALTH_PATH=${SERVICE_HEALTH_PATH:-/health}
+      - SERVICE_ID=${SERVICE_ID:-}
+      - HEALTH_INTERVAL=${HEALTH_INTERVAL:-10s}
+      - HEALTH_TIMEOUT=${HEALTH_TIMEOUT:-2s}
+      - DEREGISTER_CRITICAL_AFTER=${DEREGISTER_CRITICAL_AFTER:-30s}
+      - TRAEFIK_TAGS_JSON=${TRAEFIK_TAGS_JSON:-}
     deploy:
       replicas: 5
       resources:
@@ -24,13 +36,8 @@ services:
     stop_grace_period: 30s
     networks:
       - pdf-extractortext_pdf-network
-    labels:
-      - traefik.enable=true
-      - traefik.docker.network=pdf-extractortext_pdf-network
-      - traefik.http.routers.extractor.rule=Host(`extractor.universidad.localhost`) && PathPrefix(`/extract`)
-      - traefik.http.routers.extractor.entrypoints=https
-      - traefik.http.routers.extractor.tls=true
-      - traefik.http.services.extractor.loadbalancer.server.port=80
+    volumes:
+      - ./entrypoint-consul.sh:/entrypoint-consul.sh:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request, sys; sys.exit(0) if urllib.request.urlopen('http://127.0.0.1:80/health/live').getcode()==200 else 1"]
       interval: 30s
