@@ -1,0 +1,233 @@
+﻿[
+    {
+        "replica":  1,
+        "metrics":  {
+                        "lifecycle":  "running",
+                        "active_extractions":  0,
+                        "queue_waiting":  0,
+                        "queue_max":  8,
+                        "concurrency":  3,
+                        "cache":  {
+                                      "hits":  62,
+                                      "misses":  4,
+                                      "size":  4,
+                                      "max_size":  32,
+                                      "hit":  62,
+                                      "miss":  4,
+                                      "coalesced":  0,
+                                      "bypass":  0,
+                                      "error":  0,
+                                      "disabled":  0
+                                  },
+                        "http_requests":  {
+                                              "health 200":  1,
+                                              "/extract 200":  66,
+                                              "/extract 429":  108
+                                          },
+                        "errors":  {
+                                       "queue_full":  108
+                                   },
+                        "extract_latency":  {
+                                                "count":  66,
+                                                "sum_seconds":  20.839619008005684,
+                                                "max_seconds":  6.013479147997714,
+                                                "buckets":  {
+                                                                "0.1":  50,
+                                                                "0.25":  11,
+                                                                "0.5":  1,
+                                                                "1":  0,
+                                                                "2":  0,
+                                                                "5":  3,
+                                                                "10":  1,
+                                                                "30":  0,
+                                                                "+Inf":  0
+                                                            }
+                                            }
+                    }
+    },
+    {
+        "replica":  2,
+        "metrics":  {
+                        "lifecycle":  "running",
+                        "active_extractions":  0,
+                        "queue_waiting":  0,
+                        "queue_max":  8,
+                        "concurrency":  3,
+                        "cache":  {
+                                      "hits":  53,
+                                      "misses":  4,
+                                      "size":  4,
+                                      "max_size":  32,
+                                      "hit":  53,
+                                      "miss":  4,
+                                      "coalesced":  0,
+                                      "bypass":  0,
+                                      "error":  0,
+                                      "disabled":  0
+                                  },
+                        "http_requests":  {
+                                              "health 200":  2,
+                                              "/extract 429":  162,
+                                              "/extract 200":  57
+                                          },
+                        "errors":  {
+                                       "queue_full":  162
+                                   },
+                        "extract_latency":  {
+                                                "count":  57,
+                                                "sum_seconds":  22.61170558599406,
+                                                "max_seconds":  5.049256966998655,
+                                                "buckets":  {
+                                                                "0.1":  39,
+                                                                "0.25":  9,
+                                                                "0.5":  2,
+                                                                "1":  2,
+                                                                "2":  0,
+                                                                "5":  4,
+                                                                "10":  1,
+                                                                "30":  0,
+                                                                "+Inf":  0
+                                                            }
+                                            }
+                    }
+    },
+    {
+        "replica":  3,
+        "metrics":  {
+                        "lifecycle":  "running",
+                        "active_extractions":  0,
+                        "queue_waiting":  0,
+                        "queue_max":  8,
+                        "concurrency":  3,
+                        "cache":  {
+                                      "hits":  40,
+                                      "misses":  5,
+                                      "size":  4,
+                                      "max_size":  32,
+                                      "hit":  40,
+                                      "miss":  4,
+                                      "coalesced":  1,
+                                      "bypass":  0,
+                                      "error":  0,
+                                      "disabled":  0
+                                  },
+                        "http_requests":  {
+                                              "health 200":  2,
+                                              "/extract 429":  364,
+                                              "/extract 200":  45
+                                          },
+                        "errors":  {
+                                       "queue_full":  360,
+                                       "queue_timeout":  4
+                                   },
+                        "extract_latency":  {
+                                                "count":  45,
+                                                "sum_seconds":  19.704868636003084,
+                                                "max_seconds":  3.5691694090019155,
+                                                "buckets":  {
+                                                                "0.1":  18,
+                                                                "0.25":  16,
+                                                                "0.5":  4,
+                                                                "1":  2,
+                                                                "2":  1,
+                                                                "5":  4,
+                                                                "10":  0,
+                                                                "30":  0,
+                                                                "+Inf":  0
+                                                            }
+                                            }
+                    }
+    },
+    {
+        "replica":  4,
+        "metrics":  {
+                        "lifecycle":  "running",
+                        "active_extractions":  0,
+                        "queue_waiting":  0,
+                        "queue_max":  8,
+                        "concurrency":  3,
+                        "cache":  {
+                                      "hits":  38,
+                                      "misses":  5,
+                                      "size":  4,
+                                      "max_size":  32,
+                                      "hit":  38,
+                                      "miss":  4,
+                                      "coalesced":  1,
+                                      "bypass":  0,
+                                      "error":  0,
+                                      "disabled":  0
+                                  },
+                        "http_requests":  {
+                                              "health 200":  2,
+                                              "/extract 429":  297,
+                                              "/extract 200":  43
+                                          },
+                        "errors":  {
+                                       "queue_full":  297
+                                   },
+                        "extract_latency":  {
+                                                "count":  43,
+                                                "sum_seconds":  19.476156397013256,
+                                                "max_seconds":  4.8287873640001635,
+                                                "buckets":  {
+                                                                "0.1":  17,
+                                                                "0.25":  19,
+                                                                "0.5":  3,
+                                                                "1":  0,
+                                                                "2":  0,
+                                                                "5":  4,
+                                                                "10":  0,
+                                                                "30":  0,
+                                                                "+Inf":  0
+                                                            }
+                                            }
+                    }
+    },
+    {
+        "replica":  5,
+        "metrics":  {
+                        "lifecycle":  "running",
+                        "active_extractions":  0,
+                        "queue_waiting":  0,
+                        "queue_max":  8,
+                        "concurrency":  3,
+                        "cache":  {
+                                      "hits":  72,
+                                      "misses":  5,
+                                      "size":  4,
+                                      "max_size":  32,
+                                      "hit":  72,
+                                      "miss":  4,
+                                      "coalesced":  1,
+                                      "bypass":  0,
+                                      "error":  0,
+                                      "disabled":  0
+                                  },
+                        "http_requests":  {
+                                              "health 200":  2,
+                                              "/extract 200":  77,
+                                              "/extract 429":  381
+                                          },
+                        "errors":  {
+                                       "queue_full":  381
+                                   },
+                        "extract_latency":  {
+                                                "count":  77,
+                                                "sum_seconds":  16.2958572869793,
+                                                "max_seconds":  3.4627725199970882,
+                                                "buckets":  {
+                                                                "0.1":  52,
+                                                                "0.25":  17,
+                                                                "0.5":  3,
+                                                                "1":  1,
+                                                                "2":  0,
+                                                                "5":  4,
+                                                                "10":  0,
+                                                                "30":  0,
+                                                                "+Inf":  0
+                                                            }
+                                            }
+                    }
+    }
+]
