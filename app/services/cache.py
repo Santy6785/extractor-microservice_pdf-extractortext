@@ -16,12 +16,24 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from typing import TypeVar
+from typing import Protocol, TypeVar
 
 from app.core.config import Settings
 from app.dtos.extraction import ExtractResponse
 
 T = TypeVar("T")
+
+
+class CacheBackend(Protocol):
+    """Protocol for cache backends (local LRU or Redis)."""
+
+    def get(self, key: str) -> ExtractResponse | None:
+        """Retrieve a cached value by key."""
+        ...
+
+    def put(self, key: str, value: ExtractResponse) -> None:
+        """Store a value by key."""
+        ...
 
 
 class LRUCache:
@@ -134,6 +146,10 @@ class LRUCache:
                 old_value, _old_expires = self._cache[key]
                 self._current_bytes -= self._value_bytes(old_value)
                 self._cache.move_to_end(key)
+            # Evict by entry count first
+            while len(self._cache) >= self.max_size:
+                self._evict_one_locked()
+            # Then evict by byte limit
             self._evict_for_bytes_locked(value_bytes)
             self._cache[key] = (value, expires_at)
             self._current_bytes += value_bytes
@@ -259,6 +275,7 @@ __all__ = [
     "extractor_version",
     "make_cache_key",
     "InFlight",
+    "CacheBackend",
 ]
 
 
