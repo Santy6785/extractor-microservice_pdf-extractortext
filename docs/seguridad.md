@@ -1,0 +1,139 @@
+# Seguridad: escaneo de vulnerabilidades, SBOM y excepciones
+
+Este documento describe cómo se escanea el Extractor, cómo leer los reportes, qué bloquea el CI y cómo gestionar excepciones con vencimiento.
+
+## Qué se escanea
+
+| Objeto | Herramienta | Salida |
+|---|---|---|
+| Imagen Docker (`extractor:ci`) | Grype | JSON, SARIF |
+| Dependencias del proyecto (`uv.lock`, `pyproject.toml`) | Grype (`dir:`) | JSON |
+| SBOM de la imagen | Syft | CycloneDX JSON, SPDX JSON |
+| Secretos en la imagen exportada | Gitleaks (`dir`) | JSON |
+| Secretos en el historial del repositorio | Gitleaks (`git`) | JSON |
+
+El workflow es `.github/workflows/security.yml`. Corre en cada push a `main`, en cada pull request, semanalmente (lunes 06:17 UTC) y a demanda. Los reportes se publican como artifact `security-reports-<sha>` durante 30 días. El SARIF también se sube a Code Scanning; si el repositorio no tiene GitHub Advanced Security, ese paso no bloquea.
+
+## Política de severidad
+
+| Severidad | Con fix disponible | Sin fix |
+|---|---|---|
+| Critical | **Bloquea** | **Bloquea** (salvo excepción vigente) |
+| High | **Bloquea** | Reporta, no bloquea |
+| Medium, Low, Negligible | Reporta | Reporta |
+
+Los gates del workflow son `--fail-on critical` y `--fail-on high --only-fixed`, para la imagen y para las dependencias. Un hallazgo High sin fix no bloquea, pero aparece en el reporte y en Code Scanning.
+
+## Escaneo local con Docker
+
+Desde la raíz del repositorio, en PowerShell:
+
+```powershell
+docker build -t extractor:local .
+New-Item -ItemType Directory -Force reports | Out-Null
+docker save extractor:local -o image.tar
+
+# Reporte completo en JSON y SARIF
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o json --file /work/reports/grype-image.json
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o sarif --file /work/reports/grype-image.sarif
+
+# SBOM (CycloneDX y SPDX)
+docker run --rm -v "${PWD}:/work" -w /work anchore/syft:v1.57.2 docker-archive:/work/image.tar -o cyclonedx-json=/work/reports/sbom.cdx.json -o spdx-json=/work/reports/sbom.spdx.json
+
+# Mismo criterio que el gate del CI
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar --fail-on critical
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar --fail-on high --only-fixed
+
+Remove-Item image.tar
+```
+
+Para el escaneo de dependencias, reemplazar la fuente por `dir:/work` y agregar `--exclude './.git/**' --exclude './reports/**'`.
+
+`.grype.yaml` se lee desde el directorio de trabajo, así que los comandos anteriores lo aplican cuando se ejecutan desde la raíz.
+
+## Cómo leer un reporte
+
+Cada hallazgo de Grype tiene:
+
+- **`vulnerability.id`**: CVE o GHSA. Buscarlo en la base de la fuente indicada.
+- **`vulnerability.severity`**: Critical, High, Medium, Low o Negligible.
+- **`vulnerability.fix.state`**: `fixed` (hay versión que lo corrige, ver `fix.versions`), `not-fixed`, `wont-fix` o `unknown`.
+- **`artifact.name` y `artifact.version`**: paquete afectado. `artifact.locations` indica dónde está (en la imagen o en `uv.lock`).
+
+Priorizar: primero Critical, luego High con fix. Un hallazgo `unknown` no se trata como "sin fix": hay que verificarlo.
+
+## Remediación
+
+1. **Imagen base:** actualizar el tag de `python:3.11-slim-bookworm` y, para reproducibilidad, fijar su digest (ver comentario en el `Dockerfile`).
+2. **Dependencias Python:** actualizar solo el paquete afectado, sin tocar el resto:
+   ```powershell
+   uv lock --upgrade-package <paquete>
+   uv run pytest -q
+   ```
+   Después, reconstruir la imagen y volver a escanear.
+3. **Herramientas del workflow:** las versiones de Grype, Syft, Gitleaks y de las acciones están fijadas. Actualizarlas en un PR aparte, con el escaneo en verde.
+4. Si no hay fix y el riesgo es aceptable, usar una excepción (siguiente sección).
+
+## Excepciones con vencimiento
+
+Las excepciones viven en `security/exceptions.json`. `.grype.yaml` se genera desde ese archivo y no se edita a mano.
+
+Cada entrada requiere:
+
+```json
+{
+  "id": "EXC-001",
+  "vulnerability": "CVE-2025-0000",
+  "package": { "name": "paquete", "version": "1.2.3" },
+  "justification": "Por qué el riesgo es aceptable y qué compensa la exposición",
+  "owner": "responsable del servicio",
+  "created": "2026-12-01",
+  "expires": "2026-12-31"
+}
+```
+
+Reglas:
+
+- `expires` máximo 90 días después de `created`.
+- Al vencer, `--check` falla en el CI y la excepción deja de aplicarse. Obliga a remediar o a renovar la excepción con una justificación nueva.
+- Las excepciones se aprueban en el PR que las introduce. Justificar siempre con el motivo técnico.
+
+Comandos:
+
+```powershell
+python scripts/security_exceptions.py --write   # regenera .grype.yaml
+python scripts/security_exceptions.py --check   # lo que corre el CI
+```
+
+## Línea base
+
+Resultados del escaneo local de la imagen `extractor:ci` **antes** de aplicar la remediación (base `python:3.11-slim-bookworm`, Grype sobre la imagen):
+
+| Hallazgo | Paquete | Versión actual | Corrección | Severidad | Estado |
+|---|---|---|---|---|---|
+| GHSA-58pv-8j8x-9vj2 | jaraco.context | 5.3.0 | 6.1.0 | High | Corregido en Dockerfile |
+| GHSA-8rrh-rw8j-w5fx | wheel | 0.45.1 | 0.46.2 | High | Corregido en Dockerfile |
+| 3 GHSA (pip) | pip | 24.0 | 26.2.0 | Medium | Corregido en Dockerfile |
+| GHSA-h35f-9h28-mq5c | setuptools | 79.0.1 | 84.1.0 | Medium | Corregido en Dockerfile |
+| CVE-2025-6020 | libpam-modules, libpam-modules-bin, libpam-runtime, libpam0g (1.5.2-6+deb12u2) | 1.5.2-6+deb12u2 | 1.5.2-6+deb12u3 | High | Corregido en Dockerfile (`apt-get upgrade`) |
+| CVE-2026-5450 | libc6, libc-bin (2.36-9+deb12u14) | 2.36-9+deb12u14 | Sin parche en Debian 12 | Critical | Excepción `EXC-001`/`EXC-002` (vence 2027-02-26) |
+| CVE-2025-7458 | libsqlite3-0 (3.40.1-2+deb12u2) | 3.40.1-2+deb12u2 | Sin parche en Debian 12 | Critical | Excepción `EXC-003` (vence 2027-02-26) |
+
+Estado de verificación:
+
+- **Pendiente de confirmar:** la imagen reconstruida con la remediación aún no fue escaneada. Los pins de `pip`, `setuptools`, `wheel` y `jaraco.context` en el Dockerfile son las versiones reportadas en el escaneo; no se verificó su existencia en PyPI desde el entorno de trabajo. Si el `uv pip install` falla en el build, ajustar las versiones.
+- **Pendiente de confirmar:** totales de hallazgos por severidad antes y después. Se cargan cuando el escaneo de CI o el local los devuelva.
+- Las excepciones usan un `owner` provisional (`equipo-extractor`) que hay que reemplazar por la persona responsable.
+- Al actualizar la imagen base, revisar si los pins del Dockerfile siguen siendo necesarios y si las excepciones de Critical siguen vigentes.
+
+## Control de secretos
+
+- La imagen no recibe secretos en build: no hay `ARG` ni `ENV` con credenciales. `INTERNAL_TOKEN`, `CONSUL_HTTP_TOKEN` y `REDIS_URL` llegan solo en runtime.
+- `.dockerignore` excluye `.env`, `.env.*` (salvo `.env.example`), claves y certificados.
+- Los escaneos usan `--redact` para que los valores detectados no aparezcan en los logs.
+- El contenedor corre como usuario no root (UID 10001), con `cap_drop: ALL`, `cap_add: NET_BIND_SERVICE` (puerto 80) y `no-new-privileges`.
+
+## Limitaciones conocidas
+
+- La línea base de hallazgos está en la sección [Línea base](#línea-base); los totales finales quedan pendientes hasta el escaneo posterior a la remediación.
+- El Dockerfile fija la base por distribución, no por digest, hasta que se complete el paso indicado en el archivo.

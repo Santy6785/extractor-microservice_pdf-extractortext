@@ -172,3 +172,7 @@ Los endpoints bajo `/internal/` son para diagnóstico y control operativo. **No 
 | `/internal/lifecycle/shutdown` | POST | Responde 202 y pasa a `draining` (las nuevas extracciones reciben 503). 0,5 s después envía `SIGTERM` a la propia réplica. uvicorn deja de aceptar conexiones y el `lifespan` espera hasta `SHUTDOWN_DRAIN_TIMEOUT` (25 s) a que terminen las extracciones activas. Compose corta a los `stop_grace_period` (30 s) |
 
 Para apuntar a una réplica concreta en lugar de dejar que el balanceador elija una al azar, usá su nombre de contenedor en la red: `http://<proyecto>-extractor-1:80/internal/...` en modo A, o `http://<proyecto>-api-1:80/internal/...` en modo B. Desde el host, `docker compose exec extractor ...` (modo A) o `docker compose exec api ...` (modo B) ejecuta el comando dentro de una réplica del servicio.
+
+## Seguridad
+
+Escaneo de vulnerabilidades (Grype), SBOM (Syft), secretos (Gitleaks), política de severidad y excepciones con vencimiento: ver [`docs/seguridad.md`](docs/seguridad.md). El workflow es `.github/workflows/security.yml`.

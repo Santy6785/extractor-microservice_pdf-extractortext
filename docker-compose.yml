@@ -3,6 +3,12 @@ services:
     build: .
     image: pdf-extraction-service
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     entrypoint: ["/entrypoint-consul.sh"]
     command: ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "80", "--no-access-log"]
     environment:

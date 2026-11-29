@@ -1,6 +1,23 @@
-# Exclude virtual environment and caches
+# Virtualenv, cachés y control de versiones
 .venv
 __pycache__
 .git
-tests/stress/*.bin
+.github
+
+# Secretos y configuración local (nunca al contexto de build)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Material que no forma parte de la imagen
+docs
+tests
 scratch
+reports
+*.tar
+*.pdf
+tests/stress/*.bin
+entrypoint-consul.sh
+sitecustomize.py
