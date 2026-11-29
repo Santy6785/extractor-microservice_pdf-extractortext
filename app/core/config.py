@@ -3,7 +3,9 @@
 Uses pydantic-settings to load from environment variables following Twelve‑Factor principles.
 """
 
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Literal
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables.
@@ -35,5 +37,20 @@ class Settings(BaseSettings):
 
     # Trace buffer
     TRACE_BUFFER_SIZE: int = 200
+
+    # Cache backend
+    EXTRACT_CACHE_BACKEND: Literal["local", "redis", "none"] = "local"
+    EXTRACT_CACHE_TTL: float = 3600.0
+    EXTRACT_CACHE_MAX_BYTES: int = 268435456
+    REDIS_URL: str = ""
+    REDIS_CONNECT_TIMEOUT: float = 0.1
+    REDIS_TIMEOUT: float = 0.1
+    REDIS_FAILURE_COOLDOWN: float = 30.0
+
+    @model_validator(mode="after")
+    def _validate_redis_url(self) -> "Settings":
+        if self.EXTRACT_CACHE_BACKEND == "redis" and not self.REDIS_URL:
+            raise ValueError("REDIS_URL is required when EXTRACT_CACHE_BACKEND=redis")
+        return self
 
     model_config = SettingsConfigDict(env_prefix="", case_sensitive=False)
