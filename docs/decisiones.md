@@ -75,7 +75,7 @@
 
 ## ADR-007: Backend de caché pluggable (local / redis / none)
 
-**Estado:** propuesta, pendiente de medición válida (protocolo en `docs/benchmarks/F_PLAN.md` v2).
+**Estado:** aceptada (decisión basada en los criterios preregistrados de `docs/benchmarks/F_PLAN.md`).
 
 **Contexto:** ADR-003 define un caché LRU local por réplica sin TTL ni límite de bytes. Se necesita soportar Redis para compartir caché entre réplicas, y modo `none` para deshabilitar el caché completamente. Además se requieren TTL, límite por bytes de Markdown almacenado y single-flight para evitar cómputos duplicados de la misma clave.
 
@@ -84,16 +84,16 @@
 2. **local**: LRU en memoria por réplica (extensión de ADR-003). Clave versionada (`md1+pymupdf-<ver>`), TTL, límite por bytes (`EXTRACT_CACHE_MAX_BYTES`), single-flight vía `InFlight`. Fail-safe: no depende de servicios externos.
 3. **redis**: Caché compartido entre réplicas mediante Redis. Prefijo `pdfx:cache:`, TTL, serialización JSON. Fail-open: cualquier error de Redis se loguea como warning y la extracción continúa sin caché. Cooldown tras fallos para evitar reintentos en cadena.
 
-**Decisión:** Se implementan los tres backends. El backend activo se elige con `EXTRACT_CACHE_BACKEND`. Decisión provisional: el default sigue siendo `local` y `redis` es opt-in. Se confirma o cambia con las corridas válidas del protocolo v2, según los criterios de `F_PLAN.md`. Las corridas preliminares de `a296fe0` no cuentan.
+**Decisión:** Se implementan los tres backends. El backend activo se elige con `EXTRACT_CACHE_BACKEND`. El default es `local`. `redis` queda como opción explícita, y `none` como línea base. Redis no se adopta como default porque no cumple los criterios preregistrados: su overhead de p50 (+12 ms en 15 rps) y su p95 en carga (13,6 s contra 4,2 s) son peores que los de `local`, y no hay ganancia de hit-rate.
 
 **Consecuencias:**
 - `none`: sin sobrecarga de caché, pero sin beneficios de hit-rate.
 - `local`: hit-rate por réplica, sin dependencias externas, memoria limitada por `EXTRACT_CACHE_MAX_BYTES`.
-- `redis`: hit-rate compartido entre réplicas, depende de disponibilidad de Redis (fail-open).
+- `redis`: reduce los misses por corrida (12 a 14 contra 19 a 20), pero su hit-rate no supera al de `local` en esta prueba (85,6 % contra 87,1 %). Agrega overhead y depende de la disponibilidad de Redis (fail-open).
 - La clave de caché incluye la versión del extractor (`md1+pymupdf-<ver>`) para invalidar al actualizar pymupdf.
 - Los errores de extracción nunca se cachean.
 - Los valores del campo `cache` en trazas: `hit`, `miss`, `coalesced`, `disabled`, `bypass`, `error`. `bypass` = backend en cooldown; `error` = excepción del backend (la extracción sigue, fail-open).
 - `/health/ready` reporta el estado conocido del backend (`redis:degraded` durante el cooldown). No hace ping a Redis en cada probe para no sumar latencia.
 - Un error de extracción (PDF inválido) no se cachea y la siguiente petición vuelve a intentarla. Lo mismo para el single-flight: si el cómputo falla, la clave queda libre.
 
-**Resultados:** sin conclusión. La batería de `a296fe0`/`3924982` corrió con backend `local` en todas las configuraciones (el compose no pasaba `EXTRACT_CACHE_BACKEND` ni `REDIS_URL`), así que no sirve para comparar backends. Solo es válido el backend `local`. Ver `docs/benchmarks/F_PLAN.md`, sección Estado. La decisión de default queda pendiente de la repetición con `docs/benchmarks/docker-compose.bench.yml`.
+**Resultados:** ver `docs/benchmarks/F_PLAN.md`, sección Resultados. Las corridas válidas son `local` (carga y saturación), `none` (carga y saturación), `redis` (carga, saturación y overhead a 15 rps) y Redis caído. Limitaciones documentadas: la tasa de 8 rps tiene 429 en `none` y `redis`, el timeout de Redis fue de 1,0 s y el overhead tiene una repetición.

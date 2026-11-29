@@ -1,21 +1,27 @@
 # Plan de benchmarks F (v2): backends de caché none / local / redis
 
-## Estado (tras la batería del 29/11)
+## Estado (cierre, batería final del 29/11)
 
-**Validez por configuración:**
+**Validez por configuración (tras el fix `from_url` de `e803296`):**
 
-| Configuración | Válida | Motivo |
+| Serie | Válida | Verificación en los JSON de métricas |
 |---|---|---|
-| `local` (carga, sat, overhead 15 y 20 rps) | Sí | Backend local efectivo (es el default). |
-| `none` (carga, sat) | **No** | Corrió con backend `local`: tiene hits y cada réplica guarda entradas en su LRU. |
-| `redis` (carga, sat, overhead) | **No** | Corrió con backend `local`: `size` del LRU = 4 en cada réplica y `bypass`/`error` = 0. |
-| `redis` caído bajo carga | **No** | Sin llamadas a Redis (`bypass` = 0, `error` = 0). El fail-open no se probó en la práctica. |
+| `local` carga / sat | Sí | `size` = 4 por réplica; `hit` y `miss` > 0; `error` = `bypass` = 0. |
+| `none` carga / sat | Sí | `disabled` > 0; `hit` = `miss` = 0; `size` = 0. |
+| `redis` carga / sat | Sí | `size` (LRU) = 0 en todas las réplicas; `hit` > 0. `error` = 2 en una réplica de `F_redis_sat_run1` (timeouts bajo saturación). |
+| `redis` overhead 15 rps | Sí | `size` = 0; `hit` = 261. |
+| `redis` overhead 20 rps (`F_overhead_redis.txt`) | **No** | `size` = 1 en todas las réplicas: corrió con backend `local`. Descartada. |
+| `redis` caído (pausado) | Sí | `bypass` = 95, `error` = 12, 0 respuestas 5xx. |
 
-**Causa:** `docker-compose.yml` y `docker-compose.standalone.yml` solo pasan `EXTRACT_CACHE_SIZE`. `EXTRACT_CACHE_BACKEND` y `REDIS_URL` del entorno del host no llegan a los contenedores. El override `docs/benchmarks/docker-compose.bench.yml` corrige esto sin tocar los compose del repo.
+**Desviaciones del protocolo (todas documentadas):**
 
-**Consecuencia:** la comparación `none` vs `local` vs `redis` no es válida. Las diferencias entre `redis` y `local` (p50 29 contra 58 ms) ocurren con el mismo backend y muestran el ruido entre corridas. No se puede concluir ningún efecto de Redis con estos datos.
-
-**Preliminar:** las corridas de `a296fe0` no son válidas.
+1. **R_carga = 8 rps no cumple "sin 429" para `none` ni `redis`.** `none` tuvo 12, 55 y 3 respuestas 429 (70 de 480). `redis` tuvo 38, 94 y 52 (184 de 480). Solo `local` cumple (0 de 480). La justificación original de 8 rps se hizo con corridas `none` que en realidad eran `local`. Por eso la comparación de carga es válida solo como orden relativo, no como comparación limpia.
+2. **`REDIS_TIMEOUT` = 1.0 s** en todas las corridas con Redis (el default del código es 0.1 s).
+3. **Duraciones:** 20 s en carga, saturación y Redis caído (160 y 1600 peticiones); 15 s en rampa y overhead.
+4. **Overhead con 1 PDF** (4 PDFs en carga) y **1 repetición** por configuración.
+5. **Reparto desigual entre réplicas:** en `F_overhead_local_15rps` una réplica recibió 0 peticiones y otra 227; en `F_local_carga_run2` 110 contra 11. El hit-rate por réplica no es comparable; se reporta el agregado.
+6. **Vegeta con timeout de 30 s:** en `F_redis_sat_run1` el servidor registró 91 respuestas 200 y Vegeta 56 (hubo timeouts del lado cliente). Ese run no es comparable con los demás.
+7. **Hallazgo previo:** el `redis.Redis(url=...)` que escribí en `25113c0` no es un argumento válido del constructor. Eso hacía que el primer `lookup` lanzara `TypeError` y activara el cooldown. Corregido en `e803296` con `redis.Redis.from_url(...)`. Mi arnés offline usaba un stub que aceptaba `url`, así que no lo detectó.
 
 ## Objetivo
 
@@ -126,32 +132,50 @@ Por configuración, sobre las 3 repeticiones: **media ± desvío estándar muest
 
 ## Resultados
 
-### Válidos (backend `local`, 3 repeticiones de 20 s, media ± desvío muestral)
+Media ± desvío muestral sobre 3 repeticiones (`docs/benchmarks/raw/`).
 
-| Config | Tasa | Peticiones | p50 (ms) | p95 (ms) | Throughput (rps) | Éxito 200 (%) | 429 (media) | Hit-rate (%) |
-|---|---|---|---|---|---|---|---|---|
-| local carga | 8 | 160 | 57.8 ± 6.6 | 4245 ± 750 | 8.1 ± 0.0 | 100.0 ± 0.0 | 0 | 87.1 ± 0.5 |
-| local sat | 80 | ~1590 | 12557 ± 4781 | 22723 ± 6396 | 2.9 ± 1.3 | 6.8 ± 2.2 | 1390 | 82.6 ± 2.4 |
+### Carga, 8 rps, 160 peticiones por repetición
 
-p95 por repetición de `local carga`: 5013, 3514, 4208 ms. Hit-rate por repetición: 86.7, 86.9, 87.7 %.
+| Backend | p50 (ms) | p95 (ms) | Throughput (rps) | Éxito 200 (%) | 429 por repetición | Hit-rate (%) |
+|---|---|---|---|---|---|---|
+| none | 5467 ± 1696 | 10300 ± 3898 | 5.6 ± 1.8 | 85.4 ± 17.4 | 12, 55, 3 | N/A |
+| local | 57.8 ± 6.6 | 4245 ± 750 | 8.1 ± 0.0 | 100.0 ± 0.0 | 0, 0, 0 | 87.1 ± 0.5 |
+| redis | 2081 ± 1683 | 13606 ± 2970 | 4.6 ± 2.1 | 61.7 ± 18.2 | 38, 94, 52 | 85.6 ± 6.5 |
 
-Overhead con solo hits (backend `local`, 1 repetición, calentamiento incluido en los contadores):
+### Saturación, 80 rps, ~1600 peticiones por repetición
 
-| Tasa | Peticiones | p50 (ms) | p95 (ms) | Éxito (%) | Hit-rate medido (%) |
-|---|---|---|---|---|---|
-| 15 rps | 225 | 9.27 | 53.5 | 100 | 98.5 (incluye calentamiento) |
-| 20 rps | 300 | 23.51 | 82.9 | 100 | 98.4 (incluye calentamiento) |
+| Backend | p50 (ms) | p95 (ms) | Throughput (rps) | Éxito 200 (%) | 429 por repetición | Hit-rate (%) |
+|---|---|---|---|---|---|---|
+| none | 4642 ± 440 | 12878 ± 1378 | 4.6 ± 0.5 | 9.3 ± 0.6 | 1456, 1454, 1435 | N/A |
+| local | 12557 ± 4781 | 22723 ± 6396 | 2.9 ± 1.3 | 6.8 ± 2.2 | 1479, 1457, 1235 | 82.6 ± 2.4 |
+| redis | 13089 ± 14061 | 17790 ± 10991 | 7.6 ± 9.2 | 10.8 ± 11.0 | 930, 1515, 1224 | 89.2 ± 6.7 |
 
-Rampa sobre `none` (corrida con backend `local`, 15 s por tasa): 5 rps 100 % (0 × 429); 8 rps 100 % en 3 repeticiones de 20 s (0 × 429); 10 rps 96 % (6 × 429); 12 rps 100 % en ventana corta (0 × 429). Los 429 no son monótonos con la tasa. 8 rps tiene 0 × 429 en 480 peticiones, pero el margen frente a 10 rps es estrecho.
+En saturación ninguna configuración sostiene la tasa; los números son ruido alrededor de la sobrecarga y no sirven para comparar latencia.
 
-### INVÁLIDOS (configuración no aplicada, no usar para decidir)
+### Overhead con solo hits (1 PDF, 15 rps, 225 peticiones, 1 repetición)
 
-Corridas `F_none_*`, `F_redis_*`, `F_overhead_redis_*` y `F_redis_down_carga`: los JSON de métricas muestran backend `local`. Se conservan como registro. Ver la sección "Estado".
+| Backend | p50 (ms) | p95 (ms) | Éxito (%) | Hit-rate (%) |
+|---|---|---|---|---|
+| local | 9.27 | 53.5 | 100 | 98.5 (incluye calentamiento) |
+| redis | 21.50 | 170.8 | 100 | 98.9 (incluye calentamiento) |
 
-### Pendiente para cerrar el issue
+Diferencia: +12.2 ms en p50 y +117 ms en p95 para Redis. El overhead de 20 rps (`F_overhead_redis.txt`) queda descartado por corrida inválida.
 
-1. Repetir `none`, `local`, `redis` y `redis caído` con `docs/benchmarks/docker-compose.bench.yml` y las validaciones de configuración.
-2. Conservar `R_carga = 8 rps` y la duración de 20 s para `carga` y `sat` (documentado como desviación del plan original de 30 s).
-3. Calcular media ± desvío sobre las nuevas repeticiones y completar la tabla.
-4. Recién entonces cerrar `ADR-007` con la decisión de default.
+### Redis caído bajo carga (8 rps, 160 peticiones, 1 repetición)
 
+Éxito 82.5 %, 0 respuestas 5xx, 28 respuestas 429. Contadores: `bypass` 95, `error` 12, `coalesced` 25. Los 429 vienen de la cola de admisión, que se llena cuando cada petición espera el timeout de Redis; no son fallos de fail-open.
+
+### Criterios de decisión aplicados
+
+| Criterio | Resultado |
+|---|---|
+| Redis default solo si reduce p95 frente a `local` en carga y saturación, por encima del desvío combinado | **No cumple**: p95 de carga 13606 contra 4245 ms; en saturación la diferencia (4,9 s) es menor que el desvío combinado (~12,6 s). |
+| Redis default solo si el overhead de p50 no supera +5 ms | **No cumple**: +12.2 ms (n = 1). |
+| Fail-open: 0 respuestas 5xx y `bypass` + `error` > 0 | **Cumple**: 0 × 5xx; `bypass` + `error` = 107. |
+| `local` aporta frente a `none` | **Cumple** con la salvedad de la tasa: éxito 100 % contra 85.4 %; p95 4245 contra 10300 ms. |
+
+### Limitaciones
+
+- Ver desviaciones 1 a 7 en la sección Estado. La principal: la tasa de carga de 8 rps no está libre de 429 para `none` ni `redis`.
+- El hit-rate compartido de Redis no mejoró al de `local` (85.6 % contra 87.1 %), aunque Redis redujo los misses por corrida (12 a 14 contra 19 a 20).
+- Los números de `dbsize` de Redis vienen de la ejecución y no están en los JSON.
