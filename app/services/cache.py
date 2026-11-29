@@ -250,6 +250,25 @@ class InFlight:
 # Default module-level cache instance using application settings
 default_cache = LRUCache()
 
+# Module-level single-flight coordinator shared by all backends.
+inflight = InFlight()
+
+
+def get_backend() -> CacheBackend | None:
+    """Return the configured cache backend, or None if caching is disabled."""
+    settings = Settings()
+    backend = settings.EXTRACT_CACHE_BACKEND
+    if backend == "none" or settings.extract_cache_size <= 0:
+        return None
+    if backend == "local":
+        return default_cache
+    if backend == "redis":
+        # Lazy import to avoid circular dependency (cache_redis imports cache).
+        from app.infrastructure.cache_redis import RedisCacheBackend
+
+        return RedisCacheBackend(settings=settings)
+    return default_cache
+
 
 def get(key: str) -> ExtractResponse | None:
     """Get value from default LRU cache by key."""
@@ -269,6 +288,8 @@ def clear() -> None:
 __all__ = [
     "LRUCache",
     "default_cache",
+    "inflight",
+    "get_backend",
     "get",
     "put",
     "clear",
