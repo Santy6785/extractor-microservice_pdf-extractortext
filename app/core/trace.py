@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import collections
 import threading
+from contextvars import ContextVar
 
 from app.core.config import Settings
 
@@ -20,7 +21,7 @@ ALLOWED_TRACE_FIELDS = (
     "error_kind",
 )
 
-trace_ctx: "ContextVar[dict | None]" = __import__("contextvars").ContextVar(
+trace_ctx: ContextVar[dict | None] = ContextVar(
     "trace_ctx", default=None
 )
 
