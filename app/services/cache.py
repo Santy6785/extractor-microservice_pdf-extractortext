@@ -3,6 +3,9 @@
 Uses an OrderedDict protected by a threading.Lock.
 Keys are sha256 hex digests of the PDF bytes, and values are ExtractResponse DTOs.
 If extract_cache_size is 0, caching is disabled and nothing is stored.
+
+Supports TTL (time-to-live), byte-limit eviction, and single-flight coordination
+via the InFlight helper.
 """
 
 from __future__ import annotations
@@ -10,21 +13,38 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import threading
+import time
 from collections import OrderedDict
+from collections.abc import Callable
+from typing import TypeVar
 
 from app.core.config import Settings
 from app.dtos.extraction import ExtractResponse
 
+T = TypeVar("T")
+
 
 class LRUCache:
-    """Thread-safe LRU cache with configurable maximum capacity."""
+    """Thread-safe LRU cache with TTL, byte-limit eviction, and hit/miss stats.
 
-    def __init__(self, max_size: int | None = None) -> None:
+    Stores ``(value, expires_at)`` tuples where ``expires_at`` is a
+    ``time.monotonic()`` deadline (or ``None`` for no expiration).
+    """
+
+    def __init__(
+        self,
+        max_size: int | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._explicit_max_size = max_size
-        self._cache: OrderedDict[str, ExtractResponse] = OrderedDict()
+        self._cache: OrderedDict[str, tuple[ExtractResponse, float | None]] = (
+            OrderedDict()
+        )
         self._lock = threading.Lock()
+        self._clock = clock
         self.hits: int = 0
         self.misses: int = 0
+        self._current_bytes: int = 0
 
     @property
     def max_size(self) -> int:
@@ -38,39 +58,91 @@ class LRUCache:
             self._explicit_max_size = size
             if size is not None and size <= 0:
                 self._cache.clear()
+                self._current_bytes = 0
             elif size is not None:
                 while len(self._cache) > size:
-                    self._cache.popitem(last=False)
+                    self._evict_one_locked()
+
+    @property
+    def max_bytes(self) -> int:
+        return Settings().EXTRACT_CACHE_MAX_BYTES
+
+    def _value_bytes(self, value: ExtractResponse) -> int:
+        return len(value.content.encode("utf-8"))
+
+    def _evict_one_locked(self) -> None:
+        if not self._cache:
+            return
+        _, (value, _expires) = self._cache.popitem(last=False)
+        self._current_bytes -= self._value_bytes(value)
+
+    def _evict_for_bytes_locked(self, needed: int) -> None:
+        while self._cache and self._current_bytes + needed > self.max_bytes:
+            self._evict_one_locked()
+
+    def _is_expired(self, expires_at: float | None, now: float) -> bool:
+        return expires_at is not None and now >= expires_at
 
     def get(self, key: str) -> ExtractResponse | None:
-        """Retrieve an item by key, updating its LRU position."""
+        """Retrieve an item by key, updating its LRU position.
+
+        Returns ``None`` if the entry is missing or expired (expired entries
+        are removed).
+        """
+        now = self._clock()
         with self._lock:
             if self.max_size <= 0:
+                self.misses += 1
                 return None
             if key not in self._cache:
                 self.misses += 1
                 return None
+            value, expires_at = self._cache[key]
+            if self._is_expired(expires_at, now):
+                del self._cache[key]
+                self._current_bytes -= self._value_bytes(value)
+                self.misses += 1
+                return None
             self.hits += 1
             self._cache.move_to_end(key)
-            return self._cache[key]
+            return value
 
-    def put(self, key: str, value: ExtractResponse) -> None:
-        """Store an item by key, evicting the oldest if at capacity."""
+    def put(
+        self,
+        key: str,
+        value: ExtractResponse,
+        ttl: float | None = None,
+    ) -> None:
+        """Store an item by key with optional TTL.
+
+        Evicts LRU entries to respect both entry count and byte limits.
+        A value larger than the byte limit is not stored.
+        """
+        now = self._clock()
+        expires_at: float | None = None
+        if ttl is not None and ttl > 0:
+            expires_at = now + ttl
+
+        value_bytes = self._value_bytes(value)
+
         with self._lock:
             if self.max_size <= 0:
                 return
-            if key in self._cache:
-                self._cache.move_to_end(key)
-                self._cache[key] = value
+            if value_bytes > self.max_bytes:
                 return
-            if len(self._cache) >= self.max_size:
-                self._cache.popitem(last=False)
-            self._cache[key] = value
+            if key in self._cache:
+                old_value, _old_expires = self._cache[key]
+                self._current_bytes -= self._value_bytes(old_value)
+                self._cache.move_to_end(key)
+            self._evict_for_bytes_locked(value_bytes)
+            self._cache[key] = (value, expires_at)
+            self._current_bytes += value_bytes
 
     def clear(self) -> None:
         """Clear all entries from the cache."""
         with self._lock:
             self._cache.clear()
+            self._current_bytes = 0
 
     def reset_stats(self) -> None:
         """Reset hit/miss counters to zero."""
@@ -85,6 +157,78 @@ class LRUCache:
     def __contains__(self, key: str) -> bool:
         with self._lock:
             return key in self._cache
+
+
+class _InFlightEntry:
+    """Tracks a single in-flight computation for a cache key."""
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.result: ExtractResponse | None = None
+        self.exc: BaseException | None = None
+        self.ready = False
+
+
+class InFlight:
+    """Single-flight coordination for cache key computation.
+
+    Guarantees that only one thread executes ``fn`` for a given key.
+    Other threads waiting on the same key receive the same result
+    (status ``"coalesced"``) or the same exception.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._inflight: dict[str, _InFlightEntry] = {}
+
+    def run(
+        self,
+        key: str,
+        fn: Callable[[], ExtractResponse],
+    ) -> tuple[ExtractResponse, str]:
+        """Execute ``fn`` for ``key`` if not already in flight.
+
+        Returns ``(result, "miss")`` if this thread executed ``fn``,
+        or ``(result, "coalesced")`` if it waited for another thread's result.
+
+        If ``fn`` raises, all waiters receive the same exception.
+        The in-flight entry is always removed in ``finally``.
+        """
+        with self._lock:
+            entry = self._inflight.get(key)
+            if entry is not None:
+                # Another thread is computing this key; wait for it.
+                self._lock.release()
+                try:
+                    entry.event.wait()
+                finally:
+                    self._lock.acquire()
+                if entry.exc is not None:
+                    raise entry.exc
+                assert entry.result is not None
+                return entry.result, "coalesced"
+
+            entry = _InFlightEntry()
+            self._inflight[key] = entry
+
+        # Execute outside the lock so other keys are not blocked.
+        try:
+            result = fn()
+        except BaseException as exc:
+            with self._lock:
+                entry.exc = exc
+                entry.result = None
+                entry.ready = True
+                self._inflight.pop(key, None)
+            entry.event.set()
+            raise exc
+
+        with self._lock:
+            entry.result = result
+            entry.ready = True
+            self._inflight.pop(key, None)
+        entry.event.set()
+        return result, "miss"
 
 
 # Default module-level cache instance using application settings
@@ -106,7 +250,16 @@ def clear() -> None:
     default_cache.clear()
 
 
-__all__ = ["LRUCache", "default_cache", "get", "put", "clear", "extractor_version", "make_cache_key"]
+__all__ = [
+    "LRUCache",
+    "default_cache",
+    "get",
+    "put",
+    "clear",
+    "extractor_version",
+    "make_cache_key",
+    "InFlight",
+]
 
 
 def extractor_version() -> str:
