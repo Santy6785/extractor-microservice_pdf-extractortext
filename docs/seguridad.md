@@ -119,12 +119,22 @@ Resultados del escaneo local de la imagen `extractor:ci` **antes** de aplicar la
 | CVE-2026-5450 | libc6, libc-bin (2.36-9+deb12u14) | 2.36-9+deb12u14 | Sin parche en Debian 12 | Critical | Excepción `EXC-001`/`EXC-002` (vence 2027-02-26) |
 | CVE-2025-7458 | libsqlite3-0 (3.40.1-2+deb12u2) | 3.40.1-2+deb12u2 | Sin parche en Debian 12 | Critical | Excepción `EXC-003` (vence 2027-02-26) |
 
-Estado de verificación:
+Resultados post-remediación (verificados localmente sobre `extractor:local`, reconstruida desde `b4c9a2a`):
 
-- **Pendiente de confirmar:** la imagen reconstruida con la remediación aún no fue escaneada. Los pins de `pip`, `setuptools`, `wheel` y `jaraco.context` en el Dockerfile son las versiones reportadas en el escaneo; no se verificó su existencia en PyPI desde el entorno de trabajo. Si el `uv pip install` falla en el build, ajustar las versiones.
-- **Pendiente de confirmar:** totales de hallazgos por severidad antes y después. Se cargan cuando el escaneo de CI o el local los devuelva.
-- Las excepciones usan un `owner` provisional (`equipo-extractor`) que hay que reemplazar por la persona responsable.
-- Al actualizar la imagen base, revisar si los pins del Dockerfile siguen siendo necesarios y si las excepciones de Critical siguen vigentes.
+| Gate | Comando | Resultado |
+|---|---|---|
+| 1. Imagen, bloqueo por Critical | Grype `--fail-on critical -c .grype.yaml` | `EXIT=0`. 0 Critical activas; las 3 entradas de CVE-2026-5450 (`libc6`, `libc-bin`) y CVE-2025-7458 (`libsqlite3-0`) están exceptuadas hasta 2027-02-26 |
+| 2. Imagen, bloqueo por High con fix | Grype `--only-fixed --fail-on high -c .grype.yaml` | `EXIT=0`. 0 Critical/High con fix disponible. Quedan 14 hallazgos Medium/Low/Negligible sobre el binario `python 3.11.18`; su fix requiere migrar a Python 3.12 o 3.13 |
+| 3. Dependencias Python | Grype sobre `uv.lock` `--fail-on high -c .grype.yaml` | `EXIT=0`. Sin hallazgos en `uv.lock` |
+| SBOM | Syft `cyclonedx-json` | Generado correctamente (2,13 MB) |
+| Secretos | Gitleaks sobre 53 commits | Sin leaks |
+
+Notas:
+
+- Los pins de `pip`, `setuptools`, `wheel` y `jaraco.context` del Dockerfile fueron aceptados por el build de la imagen.
+- El owner de las excepciones es Lautaro Bardaro (commit `99114cd`).
+- Los 14 hallazgos Medium/Low/Negligible sobre Python quedan fuera del gate. Se resuelven con la migración de rama de Python, que está fuera de este cambio.
+- Las excepciones se revisan antes del 2027-02-26, o antes si Debian publica parche para libc o sqlite.
 
 ## Control de secretos
 
