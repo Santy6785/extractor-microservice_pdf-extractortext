@@ -92,6 +92,8 @@
 - `redis`: hit-rate compartido entre réplicas, depende de disponibilidad de Redis (fail-open).
 - La clave de caché incluye la versión del extractor (`md1+pymupdf-<ver>`) para invalidar al actualizar pymupdf.
 - Los errores de extracción nunca se cachean.
-- Los valores del campo `cache` en trazas: `hit`, `miss`, `coalesced`, `disabled`, `bypass`, `error`.
+- Los valores del campo `cache` en trazas: `hit`, `miss`, `coalesced`, `disabled`, `bypass`, `error`. `bypass` = backend en cooldown; `error` = excepción del backend (la extracción sigue, fail-open).
+- `/health/ready` reporta el estado conocido del backend (`redis:degraded` durante el cooldown). No hace ping a Redis en cada probe para no sumar latencia.
+- Un error de extracción (PDF inválido) no se cachea y la siguiente petición vuelve a intentarla. Lo mismo para el single-flight: si el cómputo falla, la clave queda libre.
 
 **Resultados:** PENDIENTE medición (ver `docs/benchmarks/F_PLAN.md`).

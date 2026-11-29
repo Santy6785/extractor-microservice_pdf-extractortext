@@ -1,30 +1,40 @@
 """Redis cache backend with fail-open resilience.
 
 This is the only module in the repository that imports ``redis``.
-All Redis failures are caught internally and treated as a cache bypass
-(fail-open): the extraction proceeds without caching.
+Redis failures never propagate: ``lookup`` and ``store`` return a status
+("bypass" during cooldown, "error" on exception) and extraction continues.
 """
 
 from __future__ import annotations
 
 import logging
+import math
+import threading
+import time
 
 import redis
 
 from app.core.config import Settings
 from app.dtos.extraction import ExtractResponse
-from app.services.cache import CacheBackend
 
 logger = logging.getLogger(__name__)
+
+_PREFIX = "pdfx:cache:"
+
+
+def _ttl_seconds(ttl: float | None) -> int | None:
+    """Redis EX requires a positive integer; None means no expiration."""
+    if ttl is None or ttl <= 0:
+        return None
+    return max(1, math.ceil(ttl))
 
 
 class RedisCacheBackend:
     """Redis-backed cache with fail-open and cooldown.
 
-    - ``get``/``put`` never propagate exceptions; failures are logged as
-      warnings and the caller proceeds as if the cache missed.
-    - After a failure, ``REDIS_FAILURE_COOLDOWN`` seconds elapse before
-      another connection attempt is made (result: ``"bypass"``).
+    - After a failure, ``REDIS_FAILURE_COOLDOWN`` seconds pass before the next
+      connection attempt; during that window calls return ``"bypass"``.
+    - The client (and its connection pool) is created once and reused.
     """
 
     def __init__(
@@ -34,12 +44,11 @@ class RedisCacheBackend:
     ) -> None:
         self._settings = settings or Settings()
         self._client = client
+        self._client_lock = threading.Lock()
         self._cooldown_until: float = 0.0
-        self._prefix = "pdfx:cache:"
+        self._prefix = _PREFIX
 
     def _now(self) -> float:
-        import time
-
         return time.monotonic()
 
     def _in_cooldown(self) -> bool:
@@ -49,44 +58,60 @@ class RedisCacheBackend:
         self._cooldown_until = self._now() + self._settings.REDIS_FAILURE_COOLDOWN
 
     def _get_client(self) -> "redis.Redis":
-        if self._client is not None:
+        with self._client_lock:
+            if self._client is None:
+                if not self._settings.REDIS_URL:
+                    raise RuntimeError("No Redis client configured and REDIS_URL is empty")
+                self._client = redis.Redis(
+                    url=self._settings.REDIS_URL,
+                    socket_connect_timeout=self._settings.REDIS_CONNECT_TIMEOUT,
+                    socket_timeout=self._settings.REDIS_TIMEOUT,
+                    decode_responses=False,
+                )
             return self._client
-        if self._client is None and self._settings.REDIS_URL:
-            return redis.Redis(
-                url=self._settings.REDIS_URL,
-                socket_connect_timeout=self._settings.REDIS_CONNECT_TIMEOUT,
-                socket_timeout=self._settings.REDIS_TIMEOUT,
-                decode_responses=False,
-            )
-        raise RuntimeError("No Redis client configured and REDIS_URL is empty")
 
-    def get(self, key: str) -> ExtractResponse | None:
-        """Retrieve a value from Redis. Returns None on any failure."""
+    def lookup(self, key: str) -> tuple[ExtractResponse | None, str]:
+        """Return ``(value, status)``; status is hit, miss, bypass or error."""
         if self._in_cooldown():
-            return None
+            return None, "bypass"
         try:
-            client = self._get_client()
-            raw = client.get(self._prefix + key)
-            if raw is None:
-                return None
-            return ExtractResponse.model_validate_json(raw)
+            raw = self._get_client().get(self._prefix + key)
         except Exception as exc:
             logger.warning("Redis get failed for key %s: %s", key, exc)
             self._mark_failure()
-            return None
-
-    def put(self, key: str, value: ExtractResponse) -> None:
-        """Store a value in Redis with TTL. Silently ignores failures."""
-        if self._in_cooldown():
-            return
+            return None, "error"
+        if raw is None:
+            return None, "miss"
         try:
-            client = self._get_client()
-            payload = value.model_dump_json()
-            client.set(
+            return ExtractResponse.model_validate_json(raw), "hit"
+        except Exception as exc:
+            # Corrupt payload: treat as an error for this key, do not start a cooldown.
+            logger.warning("Redis payload invalid for key %s: %s", key, exc)
+            return None, "error"
+
+    def store(self, key: str, value: ExtractResponse, ttl: float | None = None) -> str:
+        """Store a value; return ``ok``, ``bypass`` or ``error``. Never raises."""
+        if self._in_cooldown():
+            return "bypass"
+        try:
+            self._get_client().set(
                 self._prefix + key,
-                payload,
-                ex=self._settings.EXTRACT_CACHE_TTL,
+                value.model_dump_json(),
+                ex=_ttl_seconds(ttl),
             )
         except Exception as exc:
             logger.warning("Redis put failed for key %s: %s", key, exc)
             self._mark_failure()
+            return "error"
+        return "ok"
+
+    def status(self) -> str:
+        """Known health for /health/ready: no network probe, only recorded state."""
+        return "redis:degraded" if self._in_cooldown() else "redis:ok"
+
+    # Convenience wrappers kept for callers that only need the value.
+    def get(self, key: str) -> ExtractResponse | None:
+        return self.lookup(key)[0]
+
+    def put(self, key: str, value: ExtractResponse, ttl: float | None = None) -> None:
+        self.store(key, value, ttl=ttl)

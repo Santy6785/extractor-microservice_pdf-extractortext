@@ -124,12 +124,14 @@ def test_inflight_single_execution():
 
 
 def test_inflight_exception_propagated_to_all():
+    """Waiters get the leader's exception; the entry is cleared afterwards."""
     infl = InFlight()
     call_count = [0]
     barrier = threading.Barrier(3)
 
     def failing_compute():
         call_count[0] += 1
+        time.sleep(0.2)  # keep the flight open so the other callers coalesce
         raise ValueError("compute failed")
 
     errors = []
@@ -142,22 +144,35 @@ def test_inflight_exception_propagated_to_all():
             errors.append(str(exc))
 
     threads = [threading.Thread(target=worker) for _ in range(3)]
-    for t in threads:
-        t.start()
-    for t in threads:
-        t.join()
+    for t_ in threads:
+        t_.start()
+    for t_ in threads:
+        t_.join()
 
     assert call_count[0] == 1, f"fn executed {call_count[0]} times"
     assert len(errors) == 3
     assert all(e == "compute failed" for e in errors)
+    assert infl._inflight == {}, "in-flight entry must be removed after failure"
 
-    # Error is cached: next call for same key gets same error without retrying fn
-    call_count_before = call_count[0]
-    try:
-        infl.run("key1", failing_compute)
-    except ValueError:
-        pass
-    assert call_count[0] == call_count_before, "fn should not be called again for cached error"
+
+def test_inflight_retries_after_failure():
+    """A failure is not cached: the next call for the same key runs fn again."""
+    infl = InFlight()
+    calls = [0]
+
+    def flaky():
+        calls[0] += 1
+        if calls[0] == 1:
+            raise ValueError("transient")
+        return ExtractResponse(content="ok", page_count=1)
+
+    with pytest.raises(ValueError):
+        infl.run("key1", flaky)
+    result, status = infl.run("key1", flaky)
+    assert status == "miss"
+    assert result.content == "ok"
+    assert calls[0] == 2
+    assert infl._inflight == {}
 
 
 # --- Config validation ---

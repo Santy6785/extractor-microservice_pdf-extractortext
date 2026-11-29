@@ -1,39 +1,43 @@
-"""Thread-safe LRU cache for PDF extraction results.
+"""Thread-safe LRU cache and cache backends for PDF extraction results.
 
-Uses an OrderedDict protected by a threading.Lock.
-Keys are sha256 hex digests of the PDF bytes, and values are ExtractResponse DTOs.
-If extract_cache_size is 0, caching is disabled and nothing is stored.
+Keys are versioned sha256 digests of the PDF bytes (see ``make_cache_key``),
+and values are ExtractResponse DTOs. Backends (local LRU, Redis, none) are
+selected with EXTRACT_CACHE_BACKEND. Redis failures never reach callers:
+the backend reports them as a status ("bypass" or "error") instead.
 
-Supports TTL (time-to-live), byte-limit eviction, and single-flight coordination
-via the InFlight helper.
+Does NOT import FastAPI or Starlette.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib.metadata
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from app.core.config import Settings
 from app.dtos.extraction import ExtractResponse
 
-T = TypeVar("T")
-
 
 class CacheBackend(Protocol):
-    """Protocol for cache backends (local LRU or Redis)."""
+    """Contract for cache backends.
 
-    def get(self, key: str) -> ExtractResponse | None:
-        """Retrieve a cached value by key."""
-        ...
+    ``lookup`` returns ``(value, status)`` with status in
+    ``hit | miss | bypass | error``. ``store`` returns ``ok | bypass | error``.
+    ``status`` describes the backend's known health for /health/ready.
+    """
 
-    def put(self, key: str, value: ExtractResponse) -> None:
-        """Store a value by key."""
-        ...
+    def lookup(self, key: str) -> tuple[ExtractResponse | None, str]: ...
+
+    def store(
+        self, key: str, value: ExtractResponse, ttl: float | None = None
+    ) -> str: ...
+
+    def status(self) -> str: ...
 
 
 class LRUCache:
@@ -175,6 +179,24 @@ class LRUCache:
             return key in self._cache
 
 
+class LocalCacheBackend:
+    """Exposes the in-process LRU through the CacheBackend contract."""
+
+    def __init__(self, cache: LRUCache) -> None:
+        self._cache = cache
+
+    def lookup(self, key: str) -> tuple[ExtractResponse | None, str]:
+        value = self._cache.get(key)
+        return value, ("hit" if value is not None else "miss")
+
+    def store(self, key: str, value: ExtractResponse, ttl: float | None = None) -> str:
+        self._cache.put(key, value, ttl=ttl)
+        return "ok"
+
+    def status(self) -> str:
+        return "local"
+
+
 class _InFlightEntry:
     """Tracks a single in-flight computation for a cache key."""
 
@@ -182,15 +204,15 @@ class _InFlightEntry:
         self.event = threading.Event()
         self.result: ExtractResponse | None = None
         self.exc: BaseException | None = None
-        self.ready = False
 
 
 class InFlight:
     """Single-flight coordination for cache key computation.
 
-    Guarantees that only one thread executes ``fn`` for a given key.
-    Other threads waiting on the same key receive the same result
-    (status ``"coalesced"``) or the same exception.
+    The first caller for a key (the leader) runs ``fn``. Callers that arrive
+    while it runs wait and receive the same result (``"coalesced"``) or the
+    same exception. The entry is removed when the leader finishes, on success
+    or failure, so a later call for that key runs ``fn`` again.
     """
 
     def __init__(self) -> None:
@@ -202,47 +224,38 @@ class InFlight:
         key: str,
         fn: Callable[[], ExtractResponse],
     ) -> tuple[ExtractResponse, str]:
-        """Execute ``fn`` for ``key`` if not already in flight.
+        """Run ``fn`` for ``key`` unless it is already in flight.
 
-        Returns ``(result, "miss")`` if this thread executed ``fn``,
-        or ``(result, "coalesced")`` if it waited for another thread's result.
-
-        If ``fn`` raises, all waiters receive the same exception.
-        The in-flight entry is always removed in ``finally``.
+        Returns ``(result, "miss")`` when this call ran ``fn``, or
+        ``(result, "coalesced")`` when it waited for another call's result.
         """
-        waiter_entry: _InFlightEntry | None = None
         with self._lock:
             entry = self._inflight.get(key)
-            if entry is not None:
-                waiter_entry = entry
-            else:
+            is_leader = entry is None
+            if entry is None:
                 entry = _InFlightEntry()
                 self._inflight[key] = entry
 
-        if waiter_entry is not None:
-            # Another thread is computing this key; wait for it outside the lock.
-            waiter_entry.event.wait()
-            if waiter_entry.exc is not None:
-                raise waiter_entry.exc
-            assert waiter_entry.result is not None
-            return waiter_entry.result, "coalesced"
+        if not is_leader:
+            entry.event.wait()
+            if entry.exc is not None:
+                raise entry.exc
+            assert entry.result is not None
+            return entry.result, "coalesced"
 
-        # Execute outside the lock so other keys are not blocked.
         try:
             result = fn()
         except BaseException as exc:
-            with self._lock:
-                entry.exc = exc
-                entry.result = None
-                entry.event.set()  # notify waiters while holding the lock
-            # Entry stays in _inflight with exc set; latecomers get the same error.
-            raise exc
-
-        with self._lock:
+            entry.exc = exc
+            raise
+        else:
             entry.result = result
-            entry.event.set()  # notify waiters while holding the lock
-            self._inflight.pop(key, None)
-        return result, "miss"
+            return result, "miss"
+        finally:
+            with self._lock:
+                if self._inflight.get(key) is entry:
+                    del self._inflight[key]
+            entry.event.set()
 
 
 # Default module-level cache instance using application settings
@@ -251,21 +264,48 @@ default_cache = LRUCache()
 # Module-level single-flight coordinator shared by all backends.
 inflight = InFlight()
 
+_local_backend = LocalCacheBackend(default_cache)
+_backend_lock = threading.Lock()
+# Redis backend is a process-wide singleton: it keeps the connection pool and
+# the cooldown state across requests.
+_redis_backend: CacheBackend | None = None
+_redis_backend_key: tuple | None = None
 
-def get_backend() -> CacheBackend | None:
+
+def get_backend(settings: Settings | None = None) -> CacheBackend | None:
     """Return the configured cache backend, or None if caching is disabled."""
-    settings = Settings()
-    backend = settings.EXTRACT_CACHE_BACKEND
-    if backend == "none" or settings.extract_cache_size <= 0:
+    global _redis_backend, _redis_backend_key
+    settings = settings or Settings()
+    if settings.EXTRACT_CACHE_BACKEND == "none" or settings.extract_cache_size <= 0:
         return None
-    if backend == "local":
-        return default_cache
-    if backend == "redis":
-        # Lazy import to avoid circular dependency (cache_redis imports cache).
-        from app.infrastructure.cache_redis import RedisCacheBackend
+    if settings.EXTRACT_CACHE_BACKEND == "redis":
+        key = (
+            settings.REDIS_URL,
+            settings.REDIS_CONNECT_TIMEOUT,
+            settings.REDIS_TIMEOUT,
+            settings.REDIS_FAILURE_COOLDOWN,
+        )
+        with _backend_lock:
+            if _redis_backend is None or _redis_backend_key != key:
+                # Lazy import: cache_redis imports this module.
+                from app.infrastructure.cache_redis import RedisCacheBackend
 
-        return RedisCacheBackend(settings=settings)
-    return default_cache
+                _redis_backend = RedisCacheBackend(settings=settings)
+                _redis_backend_key = key
+            return _redis_backend
+    return _local_backend
+
+
+def cache_status(settings: Settings) -> str:
+    """Known state of the cache backend for /health/ready (no network probe)."""
+    if settings.EXTRACT_CACHE_BACKEND == "none" or settings.extract_cache_size <= 0:
+        return "none"
+    if settings.EXTRACT_CACHE_BACKEND == "redis":
+        with _backend_lock:
+            backend = _redis_backend
+        # No failures recorded yet (or backend not used yet) -> ok.
+        return "redis:ok" if backend is None else backend.status()
+    return "local"
 
 
 def get(key: str) -> ExtractResponse | None:
@@ -283,21 +323,7 @@ def clear() -> None:
     default_cache.clear()
 
 
-__all__ = [
-    "LRUCache",
-    "default_cache",
-    "inflight",
-    "get_backend",
-    "get",
-    "put",
-    "clear",
-    "extractor_version",
-    "make_cache_key",
-    "InFlight",
-    "CacheBackend",
-]
-
-
+@functools.lru_cache(maxsize=1)
 def extractor_version() -> str:
     """Devuelve la versión del extractor basada en pymupdf."""
     try:
@@ -315,3 +341,20 @@ def make_cache_key(pdf_bytes: bytes, version: str) -> str:
     pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
     combined = f"{version}:{pdf_hash}"
     return hashlib.sha256(combined.encode("utf-8")).hexdigest()
+
+
+__all__ = [
+    "CacheBackend",
+    "InFlight",
+    "LRUCache",
+    "LocalCacheBackend",
+    "cache_status",
+    "clear",
+    "default_cache",
+    "extractor_version",
+    "get",
+    "get_backend",
+    "inflight",
+    "make_cache_key",
+    "put",
+]

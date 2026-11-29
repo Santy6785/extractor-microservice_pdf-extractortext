@@ -120,3 +120,68 @@ def test_redis_not_in_config_module():
         source = py_file.read_text()
         assert "import redis" not in source, f"{py_file} should not import redis"
         assert "from redis" not in source, f"{py_file} should not import redis"
+
+
+class _RecordingRedis:
+    """Redis double that records SET arguments and stores values in memory."""
+
+    def __init__(self):
+        self.set_calls = []
+        self.data = {}
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def set(self, key, value, ex=None):
+        self.set_calls.append((key, ex))
+        self.data[key] = value.encode() if isinstance(value, str) else value
+
+
+def test_put_accepts_float_ttl_and_sends_integer_ex():
+    """Regression: extraction passes ttl=<float>; put must accept it and send an int EX."""
+    client = _RecordingRedis()
+    backend = RedisCacheBackend(client=client)
+    backend.put("k", ExtractResponse(content="x", page_count=1), ttl=3600.0)
+    assert client.set_calls == [("pdfx:cache:k", 3600)]
+    assert isinstance(client.set_calls[0][1], int)
+
+
+def test_store_without_ttl_omits_expiration():
+    client = _RecordingRedis()
+    backend = RedisCacheBackend(client=client)
+    assert backend.store("k", ExtractResponse(content="x", page_count=1), ttl=None) == "ok"
+    assert client.set_calls == [("pdfx:cache:k", None)]
+
+
+def test_lookup_returns_miss_then_hit():
+    backend = RedisCacheBackend(client=_RecordingRedis())
+    assert backend.lookup("missing") == (None, "miss")
+    backend.store("k", ExtractResponse(content="x", page_count=1), ttl=10)
+    value, status = backend.lookup("k")
+    assert status == "hit"
+    assert value.content == "x"
+
+
+def test_lookup_error_then_bypass_during_cooldown():
+    client = _CountingRedis()
+    client.fail = True
+    backend = RedisCacheBackend(client=client)
+    assert backend.lookup("k") == (None, "error")
+    assert backend.lookup("k") == (None, "bypass")
+    assert client.get_calls == 1
+
+
+def test_store_error_then_bypass():
+    backend = RedisCacheBackend(client=_FailingRedis())
+    value = ExtractResponse(content="x", page_count=1)
+    assert backend.store("k", value) == "error"
+    assert backend.store("k", value) == "bypass"
+
+
+def test_status_is_degraded_only_during_cooldown():
+    client = _CountingRedis()
+    client.fail = True
+    backend = RedisCacheBackend(client=client)
+    assert backend.status() == "redis:ok"
+    backend.lookup("k")
+    assert backend.status() == "redis:degraded"

@@ -58,21 +58,19 @@ def test_extract_with_redis_down_returns_200(client, monkeypatch):
         assert "page_count" in body
 
 
-def test_health_ready_cache_redis_degraded(client, monkeypatch):
-    """When Redis backend is configured but degraded, /health/ready shows cache=redis:degraded."""
+def test_health_ready_cache_redis_ok_when_no_failures(client, monkeypatch):
+    """Redis configured and no failures recorded -> cache=redis:ok, 200."""
+    from app.services import cache as cache_service
+
     monkeypatch.setattr(health_module.settings, "EXTRACT_CACHE_BACKEND", "redis")
     monkeypatch.setattr(health_module.settings, "REDIS_URL", "redis://localhost:6379")
-
-    # Make pymupdf available
+    monkeypatch.setattr(cache_service, "_redis_backend", None)
     monkeypatch.setattr(pdf_reader, "is_available", lambda: True)
-
-    # Make lifecycle running
     lifecycle.force_mode("running")
 
     resp = client.get("/health/ready")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["cache"] == "redis:ok"
+    assert resp.json()["cache"] == "redis:ok"
 
 
 def test_internal_metrics_has_cache_section(client, monkeypatch):
@@ -117,22 +115,19 @@ def test_hit_and_miss_same_body(client, monkeypatch):
 
 
 def test_health_ready_redis_degraded_when_cooldown(client, monkeypatch):
-    """Redis in cooldown shows cache=redis:degraded but still 200."""
+    """Redis in cooldown -> cache=redis:degraded, still 200."""
+    from app.infrastructure.cache_redis import RedisCacheBackend
+    from app.services import cache as cache_service
+
     monkeypatch.setattr(health_module.settings, "EXTRACT_CACHE_BACKEND", "redis")
     monkeypatch.setattr(health_module.settings, "REDIS_URL", "redis://localhost:6379")
     monkeypatch.setattr(pdf_reader, "is_available", lambda: True)
     lifecycle.force_mode("running")
 
-    # Simulate Redis backend in cooldown
-    from app.infrastructure.cache_redis import RedisCacheBackend
-
     backend = RedisCacheBackend()
     backend._cooldown_until = time.monotonic() + 100
+    monkeypatch.setattr(cache_service, "_redis_backend", backend)
 
-    # Patch _cache_status to check cooldown - we need to test the actual function
-    # The _cache_status function checks backend settings, not the actual backend state.
-    # For now, the test verifies the endpoint returns 200 with cache info.
     resp = client.get("/health/ready")
     assert resp.status_code == 200
-    body = resp.json()
-    assert "cache" in body
+    assert resp.json()["cache"] == "redis:degraded"

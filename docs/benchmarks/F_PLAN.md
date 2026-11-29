@@ -24,7 +24,10 @@ Medir el impacto de los tres backends de caché (`none`, `local`, `redis`) bajo 
 - Variables de entorno por backend:
   - `none`: `EXTRACT_CACHE_BACKEND=none`
   - `local`: `EXTRACT_CACHE_BACKEND=local`, `EXTRACT_CACHE_SIZE=32`, `EXTRACT_CACHE_TTL=3600`
-  - `redis`: `EXTRACT_CACHE_BACKEND=redis`, `REDIS_URL=<redis-host>:6379`
+  - `redis`: `EXTRACT_CACHE_BACKEND=redis`, `REDIS_URL=redis://<redis-host>:6379/0` (el esquema `redis://` es obligatorio).
+  - Redis no está definido en este repositorio: lo provee el Orchestrator (issue #56). Sin ese servicio, las corridas `F_redis_*` no pueden ejecutarse; no se reportan números para ellas hasta que exista.
+
+- Umbral de 429 para las corridas `*_carga`: se fija con `F_none_carga`. Se sube la tasa de a escalones y se toma la más alta sin respuestas 429 ni errores de conexión. Esa tasa se reutiliza en `F_local_carga` y `F_redis_carga`.
 
 ## Métricas a recopilar
 
@@ -32,7 +35,7 @@ Por cada corrida:
 
 1. **p50 / p95 de latencia** (desde el reporte de k6 o Vegeta)
 2. **Throughput** (requests por segundo)
-3. **Hit-rate por réplica** (desde `GET /internal/metrics` → `cache.hits / (cache.hits + cache.misses)`)
+3. **Hit-rate por réplica** (desde `GET /internal/metrics` → `cache.hit / (cache.hit + cache.miss)`; los contadores por resultado son los que cuentan para todos los backends, incluido Redis)
 4. **Errores de conexión** (conexiones rechazadas, timeouts)
 5. **CPU y memoria** (`docker stats` por contenedor de réplica)
 6. **Códigos de respuesta** (distribución 200/429/5xx)
@@ -42,8 +45,10 @@ Por cada corrida:
 ### k6 (carga controlada)
 
 ```powershell
-docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -w /s -e BASE_URL=http://extractor:80 grafana/k6 run --summary-export=/out/F_local_carga.json /s/k6_load.js 2>&1 | Tee-Object docs\benchmarks\F_local_carga.txt
+docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:/s" -v "${PWD}/docs/benchmarks:/out" -w /s -e BASE_URL=http://extractor:80 grafana/k6 run --summary-export=/out/F_local_carga.json /s/k6_spike.js 2>&1 | Tee-Object docs\benchmarks\F_local_carga.txt
 ```
+
+Nota: el único script k6 del repositorio es `k6_spike.js`. Si se necesita una carga sostenida distinta, crear el script antes de correr la matriz y documentar su perfil aquí.
 
 ### Vegeta (saturación)
 
@@ -54,7 +59,8 @@ docker run --rm --network pdf-extractortext_pdf-network -v "${PWD}/tests/stress:
 ### Hit-rate por réplica
 
 ```powershell
-docker exec <proyecto>-extractor-1 curl -s -H "x-internal-token: <token>" http://localhost:80/internal/metrics | python -c "import json,sys; m=json.load(sys.stdin); c=m['cache']; print(f'hit_rate={c[\"hits\"]/(c[\"hits\"]+c[\"misses\"]):.2%}')"
+# La imagen python:3.11-slim no trae curl: se usa Python dentro del contenedor. Repetir por réplica con --index 1..5.
+docker compose exec --index 1 extractor python -c "import urllib.request,json;r=urllib.request.Request('http://localhost:80/internal/metrics',headers={'X-Internal-Token':'<token>'});c=json.load(urllib.request.urlopen(r))['cache'];t=c['hit']+c['miss'];print(round(100*c['hit']/t,2) if t else 0)"
 ```
 
 ## Resultados
