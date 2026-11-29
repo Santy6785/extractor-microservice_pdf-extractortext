@@ -26,4 +26,14 @@ class Settings(BaseSettings):
     # PDF limits
     PDF_MAX_FILE_SIZE_MB: int = 50
 
+    # Internal endpoints
+    INTERNAL_TOKEN: str = ""
+
+    # Lifecycle
+    SHUTDOWN_DRAIN_TIMEOUT: float = 25.0
+    READY_CHECK_TIMEOUT: float = 1.0
+
+    # Trace buffer
+    TRACE_BUFFER_SIZE: int = 200
+
     model_config = SettingsConfigDict(env_prefix="", case_sensitive=False)

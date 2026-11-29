@@ -11,10 +11,12 @@ from fastapi.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
 from app.api.v1.endpoints import router as v1_router
+from app.api.v1.health import router as health_router
+from app.api.v1.internal import router as internal_router
 from app.core.config import Settings
 from app.core.errors import rfc9457_error
+from app.core.lifecycle import lifecycle
 from app.core.observability import RequestIdMiddleware, setup_logging
-from app.core.signals import register_signal_handlers
 
 setup_logging(Settings().LOG_LEVEL)
 
@@ -23,12 +25,11 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Registra manejadores de señal al arrancar y cede el control al shutdown."""
-    loop = asyncio.get_event_loop()
-    register_signal_handlers(loop, grace_period_seconds=30.0)
-    logger.info("Signal handlers registered for graceful shutdown")
+    lifecycle.force_mode("running")
+    logger.info("Extractor lifecycle started in running mode")
     yield
-    logger.info("Extractor lifespan shutdown complete")
+    remaining = await lifecycle.drain(Settings().SHUTDOWN_DRAIN_TIMEOUT)
+    logger.info("Extractor lifespan shutdown complete (remaining_active_extractions=%d)", remaining)
 
 
 app = FastAPI(
@@ -64,12 +65,5 @@ async def rfc9457_http_exception_handler(request: Request, exc: HTTPException):
 
 app.include_router(v1_router)
 app.include_router(v1_router, prefix="/api/v1", include_in_schema=False)
-
-
-@app.get("/health", include_in_schema=False)
-async def health_check():
-    """Health check endpoint that verifies the service is operational.
-
-    Returns real health status - not a mock that always returns True.
-    """
-    return {"status": "ok"}
+app.include_router(health_router)
+app.include_router(internal_router)

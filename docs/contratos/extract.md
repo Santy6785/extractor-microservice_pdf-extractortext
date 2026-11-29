@@ -68,3 +68,19 @@ Generado en `app/main.py` (handler de `HTTPException`) y `app/core/errors.py`.
 ## Health
 
 `GET /health` devuelve `{"status": "ok"}` de forma estática. **No verifica nada real**; no sirve como señal de salud hasta que se implemente.
+
+## Diagnóstico y control interno
+
+Endpoints bajo `/internal/`, protegidos por `INTERNAL_TOKEN` y **no expuestos por Traefik**:
+
+| Método | Ruta | Código | Descripción |
+|---|---|---|---|
+| GET | `/internal/trace` | 200 | Últimos registros de traza (capacidad, items). Requiere `x-internal-token` header. |
+| GET | `/internal/metrics` | 200 | Métricas internas: lifecycle, active_extractions, queue, cache hits/misses, http_requests, errors, extract_latency buckets. |
+| POST | `/internal/lifecycle/pause` | 200 | Pausa aceptación de nuevas extracciones. No interrumpe activas ni en cola. 409 si está draining. |
+| POST | `/internal/lifecycle/resume` | 200 | Reanuda aceptación. 409 si está draining. |
+| POST | `/internal/lifecycle/shutdown` | 202 | Inicia drenaje (draining) y programa SIGTERM autodirigido en 0.5s. Idempotente. |
+
+Todos devuelven 404 si `INTERNAL_TOKEN` está vacío (deshabilitado), 401 si el token falta o es inválido.
+
+**Nota:** pause no interrumpe extracciones en vuelo ni las que ya esperan en el semáforo. Solo rechaza nuevas peticiones de `/extract` con 503 hasta que se llame a resume.
