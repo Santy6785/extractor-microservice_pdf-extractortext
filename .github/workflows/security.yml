@@ -1,0 +1,109 @@
+name: security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * 1"   # re-escaneo semanal aunque no haya cambios (nuevas CVE)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: extractor:ci
+  GRYPE_IMAGE: anchore/grype:v0.122.1
+  SYFT_IMAGE: anchore/syft:v1.57.2
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1
+
+jobs:
+  exceptions:
+    name: Excepciones de Grype (vencimientos y sincronía)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validar security/exceptions.json
+        run: python3 scripts/security_exceptions.py --check
+
+  scan:
+    name: Build, Grype, SBOM y secretos
+    needs: exceptions
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      security-events: write   # solo para subir SARIF a Code Scanning
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0       # gitleaks git necesita el historial
+
+      - name: Construir imagen
+        run: docker build --pull -t "$IMAGE" .
+
+      - name: Exportar imagen
+        run: |
+          mkdir -p reports "$RUNNER_TEMP/img"
+          docker save "$IMAGE" -o "$RUNNER_TEMP/img/image.tar"
+
+      - name: SBOM (CycloneDX y SPDX)
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/img:/img:ro" -v "$PWD:/work" -w /work \
+            "$SYFT_IMAGE" docker-archive:/img/image.tar \
+            -o cyclonedx-json=reports/sbom.cdx.json -o spdx-json=reports/sbom.spdx.json
+
+      - name: Grype, reportes completos (JSON y SARIF, sin bloquear)
+        run: |
+          g() { docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/img:/img:ro" -v "$PWD:/work" -w /work "$GRYPE_IMAGE" "$@"; }
+          g docker-archive:/img/image.tar -o json  --file reports/grype-image.json
+          g docker-archive:/img/image.tar -o sarif --file reports/grype-image.sarif
+          g dir:/work --exclude './.git/**' --exclude './reports/**' -o json --file reports/grype-deps.json
+
+      - name: Gate bloqueante (Critical con o sin fix; High solo con fix)
+        run: |
+          g() { docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$RUNNER_TEMP/img:/img:ro" -v "$PWD:/work" -w /work "$GRYPE_IMAGE" "$@"; }
+          g docker-archive:/img/image.tar --fail-on critical
+          g docker-archive:/img/image.tar --fail-on high --only-fixed
+          g dir:/work --exclude './.git/**' --exclude './reports/**' --fail-on critical
+          g dir:/work --exclude './.git/**' --exclude './reports/**' --fail-on high --only-fixed
+
+      - name: Secretos en el sistema de archivos de la imagen
+        run: |
+          cid=$(docker create "$IMAGE")
+          mkdir -p "$RUNNER_TEMP/rootfs"
+          docker export "$cid" | tar -x -C "$RUNNER_TEMP/rootfs"
+          docker rm "$cid" >/dev/null
+          docker run --rm -v "$RUNNER_TEMP/rootfs:/src:ro" -v "$PWD/reports:/out" \
+            "$GITLEAKS_IMAGE" dir /src --redact --exit-code 1 -f json -r /out/gitleaks-image.json
+
+      - name: Secretos en el historial del repositorio
+        run: |
+          docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo \
+            --redact --exit-code 1 -f json -r /repo/reports/gitleaks-repo.json
+
+      - name: Subir SARIF a Code Scanning (no bloquea si no hay Advanced Security)
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934  # v4.39.5
+        with:
+          sarif_file: reports/grype-image.sarif
+          category: grype-image
+
+      - name: Publicar reportes (JSON, SARIF, SBOM, secretos)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: security-reports-${{ github.sha }}
+          path: reports/
+          retention-days: 30
+          if-no-files-found: warn

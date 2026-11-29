@@ -16,3 +16,7 @@ scratch/
 
 .venv/
 .env
+
+# Seguridad: reportes generados y exportaciones de imagen
+reports/
+*.tar

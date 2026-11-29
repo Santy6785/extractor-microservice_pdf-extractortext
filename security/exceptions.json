@@ -1,0 +1,4 @@
+{
+  "_ayuda": "Excepciones de Grype con vencimiento. Ver docs/seguridad.md. Máximo 90 días por excepción. Regenerar .grype.yaml con: python scripts/security_exceptions.py --write",
+  "exceptions": []
+}

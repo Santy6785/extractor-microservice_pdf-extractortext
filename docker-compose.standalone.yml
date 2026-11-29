@@ -27,6 +27,12 @@ services:
     build: .
     image: pdf-extraction-service
     restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     environment:
       - EXTRACT_CONCURRENCY=${EXTRACT_CONCURRENCY:-3}
       - EXTRACT_QUEUE_TIMEOUT=${EXTRACT_QUEUE_TIMEOUT:-10}

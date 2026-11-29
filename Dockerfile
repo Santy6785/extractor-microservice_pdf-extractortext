@@ -1,28 +1,40 @@
-FROM python:3.11-slim AS base
+# Base fijada por distribución. Para reproducibilidad completa, fijar también el digest:
+#   docker buildx imagetools inspect python:3.11-slim-bookworm
+#   FROM python:3.11-slim-bookworm@sha256:<digest>
+FROM python:3.11-slim-bookworm AS base
 
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
 
 WORKDIR /app
 
-# Copy uv binary from its image
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /bin/uv
+# uv fijado por versión (antes :latest, no reproducible)
+COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /bin/uv
+
+# Usuario sin privilegios, con UID/GID fijos
+RUN groupadd --system --gid 10001 app \
+ && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin app
 
 # Copy only lock files first for caching
 COPY pyproject.toml uv.lock ./
 
-# Install dependencies in a venv without installing the project itself
-RUN uv sync --frozen --no-dev --no-install-project
+# Install dependencies in a venv without installing the project itself, sin caché de uv en la imagen
+RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
-# Add the application source
+# Código de la aplicación: propiedad de root, legible pero no modificable por el usuario app
 COPY app/ ./app
 
-# Ensure the venv is on the PATH
-ENV PATH="/app/.venv/bin:$PATH"
+# Ensure the venv is on the PATH; HOME y caché en /tmp (escribibles por el usuario app)
+ENV PATH="/app/.venv/bin:$PATH" \
+    HOME=/tmp \
+    UV_CACHE_DIR=/tmp/uv-cache
 
 # Señal de parada ordenada: SIGTERM permite al manejador de señales drenar
 # extracciones activas antes de terminar el proceso.
 STOPSIGNAL SIGTERM
 
-# Run the service using uv's runtime (no‑sync because deps are already installed)
+USER 10001:10001
+
+# Puerto 80 requiere CAP_NET_BIND_SERVICE para un usuario no root (ver cap_add en compose).
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "80", "--no-access-log", "--timeout-graceful-shutdown", "25"]
