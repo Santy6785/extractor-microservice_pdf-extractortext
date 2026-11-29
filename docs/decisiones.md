@@ -96,4 +96,4 @@
 - `/health/ready` reporta el estado conocido del backend (`redis:degraded` durante el cooldown). No hace ping a Redis en cada probe para no sumar latencia.
 - Un error de extracción (PDF inválido) no se cachea y la siguiente petición vuelve a intentarla. Lo mismo para el single-flight: si el cómputo falla, la clave queda libre.
 
-**Resultados:** PENDIENTE medición con el protocolo v2 (ver `docs/benchmarks/F_PLAN.md`). Hasta entonces no hay números válidos para elegir backend.
+**Resultados:** sin conclusión. La batería de `a296fe0`/`3924982` corrió con backend `local` en todas las configuraciones (el compose no pasaba `EXTRACT_CACHE_BACKEND` ni `REDIS_URL`), así que no sirve para comparar backends. Solo es válido el backend `local`. Ver `docs/benchmarks/F_PLAN.md`, sección Estado. La decisión de default queda pendiente de la repetición con `docs/benchmarks/docker-compose.bench.yml`.

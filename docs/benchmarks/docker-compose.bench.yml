@@ -1,0 +1,15 @@
+# Override SOLO para el benchmark F. No modifica docker-compose.yml.
+#
+# Motivo: docker-compose.yml no pasa EXTRACT_CACHE_BACKEND ni REDIS_URL al
+# contenedor, así que las variables del host no llegan y todas las corridas
+# usaban el backend "local" por defecto.
+#
+# Uso (PowerShell, desde la raíz del repo):
+#   $env:BENCH_CACHE_BACKEND = "redis"            # none | local | redis
+#   $env:BENCH_REDIS_URL     = "redis://bench-redis:6379/0"
+#   docker compose -f docker-compose.yml -f docs/benchmarks/docker-compose.bench.yml up -d --wait
+services:
+  extractor:
+    environment:
+      - EXTRACT_CACHE_BACKEND=${BENCH_CACHE_BACKEND:-local}
+      - REDIS_URL=${BENCH_REDIS_URL:-}
