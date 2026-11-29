@@ -9,7 +9,7 @@
         "version": "2.36-9+deb12u14"
       },
       "justification": "Critical sin parche upstream en Debian 12 (won't fix). Se revisa al actualizar la imagen base; si Debian publica fix, se quita la excepción.",
-      "owner": "equipo-extractor",
+      "owner": "Lautaro Bardaro",
       "created": "2026-11-29",
       "expires": "2027-02-26"
     },
@@ -21,7 +21,7 @@
         "version": "2.36-9+deb12u14"
       },
       "justification": "Mismo CVE que EXC-001 en el paquete libc-bin (misma fuente, sin parche upstream en Debian 12).",
-      "owner": "equipo-extractor",
+      "owner": "Lautaro Bardaro",
       "created": "2026-11-29",
       "expires": "2027-02-26"
     },
@@ -33,7 +33,7 @@
         "version": "3.40.1-2+deb12u2"
       },
       "justification": "Critical sin parche upstream en Debian 12 (won't fix). El código no importa sqlite3 ni usa la librería; la presencia es de la base del intérprete.",
-      "owner": "equipo-extractor",
+      "owner": "Lautaro Bardaro",
       "created": "2026-11-29",
       "expires": "2027-02-26"
     }
