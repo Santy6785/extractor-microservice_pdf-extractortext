@@ -105,6 +105,27 @@ python scripts/security_exceptions.py --write   # regenera .grype.yaml
 python scripts/security_exceptions.py --check   # lo que corre el CI
 ```
 
+## Línea base
+
+Resultados del escaneo local de la imagen `extractor:ci` **antes** de aplicar la remediación (base `python:3.11-slim-bookworm`, Grype sobre la imagen):
+
+| Hallazgo | Paquete | Versión actual | Corrección | Severidad | Estado |
+|---|---|---|---|---|---|
+| GHSA-58pv-8j8x-9vj2 | jaraco.context | 5.3.0 | 6.1.0 | High | Corregido en Dockerfile |
+| GHSA-8rrh-rw8j-w5fx | wheel | 0.45.1 | 0.46.2 | High | Corregido en Dockerfile |
+| 3 GHSA (pip) | pip | 24.0 | 26.2.0 | Medium | Corregido en Dockerfile |
+| GHSA-h35f-9h28-mq5c | setuptools | 79.0.1 | 84.1.0 | Medium | Corregido en Dockerfile |
+| CVE-2025-6020 | libpam-modules, libpam-modules-bin, libpam-runtime, libpam0g (1.5.2-6+deb12u2) | 1.5.2-6+deb12u2 | 1.5.2-6+deb12u3 | High | Corregido en Dockerfile (`apt-get upgrade`) |
+| CVE-2026-5450 | libc6, libc-bin (2.36-9+deb12u14) | 2.36-9+deb12u14 | Sin parche en Debian 12 | Critical | Excepción `EXC-001`/`EXC-002` (vence 2027-02-26) |
+| CVE-2025-7458 | libsqlite3-0 (3.40.1-2+deb12u2) | 3.40.1-2+deb12u2 | Sin parche en Debian 12 | Critical | Excepción `EXC-003` (vence 2027-02-26) |
+
+Estado de verificación:
+
+- **Pendiente de confirmar:** la imagen reconstruida con la remediación aún no fue escaneada. Los pins de `pip`, `setuptools`, `wheel` y `jaraco.context` en el Dockerfile son las versiones reportadas en el escaneo; no se verificó su existencia en PyPI desde el entorno de trabajo. Si el `uv pip install` falla en el build, ajustar las versiones.
+- **Pendiente de confirmar:** totales de hallazgos por severidad antes y después. Se cargan cuando el escaneo de CI o el local los devuelva.
+- Las excepciones usan un `owner` provisional (`equipo-extractor`) que hay que reemplazar por la persona responsable.
+- Al actualizar la imagen base, revisar si los pins del Dockerfile siguen siendo necesarios y si las excepciones de Critical siguen vigentes.
+
 ## Control de secretos
 
 - La imagen no recibe secretos en build: no hay `ARG` ni `ENV` con credenciales. `INTERNAL_TOKEN`, `CONSUL_HTTP_TOKEN` y `REDIS_URL` llegan solo en runtime.
@@ -114,5 +135,5 @@ python scripts/security_exceptions.py --check   # lo que corre el CI
 
 ## Limitaciones conocidas
 
-- Los números de hallazgos no están documentados aquí: el primer escaneo en CI define la línea base. Cargarla en este documento cuando exista.
+- La línea base de hallazgos está en la sección [Línea base](#línea-base); los totales finales quedan pendientes hasta el escaneo posterior a la remediación.
 - El Dockerfile fija la base por distribución, no por digest, hasta que se complete el paso indicado en el archivo.

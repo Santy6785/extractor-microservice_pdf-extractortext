@@ -16,6 +16,15 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.10 /uv /bin/uv
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin app
 
+# Parches de seguridad del SO (Debian bookworm) y del Python global de la imagen base.
+# Corrige CVE-2025-6020 (libpam) y elimina GHSA de pip, setuptools, wheel y jaraco.context.
+# Versiones fijadas: al actualizar la base, revisar si estos pins siguen siendo necesarios.
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && uv pip install --system --no-cache \
+      pip==26.2.0 setuptools==84.1.0 wheel==0.46.2 jaraco.context==6.1.0
+
 # Copy only lock files first for caching
 COPY pyproject.toml uv.lock ./
 

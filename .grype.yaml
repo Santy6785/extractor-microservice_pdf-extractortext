@@ -1,2 +1,14 @@
 # Generado por scripts/security_exceptions.py desde security/exceptions.json. No editar a mano.
-ignore: []
+ignore:
+  - vulnerability: "CVE-2026-5450"
+    package:
+      name: "libc6"
+      version: "2.36-9+deb12u14"
+  - vulnerability: "CVE-2026-5450"
+    package:
+      name: "libc-bin"
+      version: "2.36-9+deb12u14"
+  - vulnerability: "CVE-2025-7458"
+    package:
+      name: "libsqlite3-0"
+      version: "3.40.1-2+deb12u2"
