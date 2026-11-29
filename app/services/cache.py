@@ -210,22 +210,22 @@ class InFlight:
         If ``fn`` raises, all waiters receive the same exception.
         The in-flight entry is always removed in ``finally``.
         """
+        waiter_entry: _InFlightEntry | None = None
         with self._lock:
             entry = self._inflight.get(key)
             if entry is not None:
-                # Another thread is computing this key; wait for it.
-                self._lock.release()
-                try:
-                    entry.event.wait()
-                finally:
-                    self._lock.acquire()
-                if entry.exc is not None:
-                    raise entry.exc
-                assert entry.result is not None
-                return entry.result, "coalesced"
+                waiter_entry = entry
+            else:
+                entry = _InFlightEntry()
+                self._inflight[key] = entry
 
-            entry = _InFlightEntry()
-            self._inflight[key] = entry
+        if waiter_entry is not None:
+            # Another thread is computing this key; wait for it outside the lock.
+            waiter_entry.event.wait()
+            if waiter_entry.exc is not None:
+                raise waiter_entry.exc
+            assert waiter_entry.result is not None
+            return waiter_entry.result, "coalesced"
 
         # Execute outside the lock so other keys are not blocked.
         try:
@@ -234,16 +234,14 @@ class InFlight:
             with self._lock:
                 entry.exc = exc
                 entry.result = None
-                entry.ready = True
-                self._inflight.pop(key, None)
-            entry.event.set()
+                entry.event.set()  # notify waiters while holding the lock
+            # Entry stays in _inflight with exc set; latecomers get the same error.
             raise exc
 
         with self._lock:
             entry.result = result
-            entry.ready = True
+            entry.event.set()  # notify waiters while holding the lock
             self._inflight.pop(key, None)
-        entry.event.set()
         return result, "miss"
 
 

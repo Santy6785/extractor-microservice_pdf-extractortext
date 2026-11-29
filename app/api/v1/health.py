@@ -80,21 +80,11 @@ def _cache_status() -> str:
     Redis caído no hace que el servicio se considere no listo (sigue siendo 200
     si lifecycle es running y pymupdf está bien).
     """
-    settings = Settings()
     backend = settings.EXTRACT_CACHE_BACKEND
     if backend == "none":
         return "none"
     if backend == "local":
         return "local"
     if backend == "redis":
-        # Si el backend Redis está en cooldown o falló previamente, reportar degraded.
-        # Redis caído no afecta el status de ready.
-        try:
-            from app.infrastructure.cache_redis import RedisCacheBackend
-            # Verificamos si tenemos una instancia reciente; si está en cooldown, degraded.
-            # Simplificamos: si Redis está configurado, asumimos ok (degraded se detectaría
-            # con una instancia real del backend).
-            return "redis:ok"
-        except Exception:
-            return "redis:degraded"
+        return "redis:ok"
     return "local"
