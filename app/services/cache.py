@@ -7,6 +7,8 @@ If extract_cache_size is 0, caching is disabled and nothing is stored.
 
 from __future__ import annotations
 
+import hashlib
+import importlib.metadata
 import threading
 from collections import OrderedDict
 
@@ -104,4 +106,23 @@ def clear() -> None:
     default_cache.clear()
 
 
-__all__ = ["LRUCache", "default_cache", "get", "put", "clear"]
+__all__ = ["LRUCache", "default_cache", "get", "put", "clear", "extractor_version", "make_cache_key"]
+
+
+def extractor_version() -> str:
+    """Devuelve la versión del extractor basada en pymupdf."""
+    try:
+        version = importlib.metadata.version("pymupdf")
+    except Exception:
+        version = "unknown"
+    return f"md1+pymupdf-{version}"
+
+
+def make_cache_key(pdf_bytes: bytes, version: str) -> str:
+    """Devuelve una clave de caché versionada.
+
+    Combina la versión del extractor con el hash del contenido del PDF.
+    """
+    pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
+    combined = f"{version}:{pdf_hash}"
+    return hashlib.sha256(combined.encode("utf-8")).hexdigest()
