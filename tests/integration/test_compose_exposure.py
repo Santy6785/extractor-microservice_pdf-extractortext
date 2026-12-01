@@ -57,6 +57,7 @@ def test_compose_applies_configured_uvicorn_graceful_timeout():
     dockerfile = (_repo_root() / "Dockerfile").read_text()
 
     # Compose overrides Dockerfile CMD, so it must pass the same bounded timeout.
+    assert 'command: ["uvicorn", "app.main:app"' in compose
     assert "--timeout-graceful-shutdown" in compose
     assert "${SHUTDOWN_DRAIN_TIMEOUT:-25}" in compose
     assert "--timeout-graceful-shutdown" in dockerfile
