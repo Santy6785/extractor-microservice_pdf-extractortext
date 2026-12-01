@@ -58,7 +58,7 @@ Los siguientes comandos generan JSON y SARIF para ambas fuentes. Los archivos qu
 ```powershell
 # Imagen Docker: JSON y SARIF
 docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar -o json --file /work/reports/grype-image.json
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o sarif --file /work/reports/grype-image.sarif
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar -o sarif --file /work/reports/grype-image.sarif
 
 # Dependencias Python y archivos de lock: JSON y SARIF
 docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --exclude './.git/**' --exclude './reports/**' -o json --file /work/reports/grype-deps.json
@@ -71,8 +71,8 @@ La política es Critical con o sin fix y High solo cuando hay fix disponible. Re
 
 ```powershell
 # Imagen Docker
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar --fail-on critical
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar --fail-on high --only-fixed
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar --fail-on critical
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar --fail-on high --only-fixed
 
 # Dependencias Python
 docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --exclude './.git/**' --exclude './reports/**' --fail-on critical
@@ -82,7 +82,7 @@ docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --ex
 ### 5. SBOM con Syft
 
 ```powershell
-docker run --rm -v "${PWD}:/work" -w /work anchore/syft:v1.57.2 docker-archive:/work/image.tar -o cyclonedx-json=/work/reports/sbom.cdx.json -o spdx-json=/work/reports/sbom.spdx.json
+docker run --rm -v "${PWD}:/work" -w /work anchore/syft:v1.57.2 docker-archive:/work/reports/image.tar -o cyclonedx-json=/work/reports/sbom.cdx.json -o spdx-json=/work/reports/sbom.spdx.json
 ```
 
 ### 6. Gitleaks: imagen y repositorio
