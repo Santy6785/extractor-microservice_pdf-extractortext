@@ -146,12 +146,13 @@ class LRUCache:
                 return
             if value_bytes > self.max_bytes:
                 return
-            if key in self._cache:
+            is_update = key in self._cache
+            if is_update:
                 old_value, _old_expires = self._cache[key]
                 self._current_bytes -= self._value_bytes(old_value)
                 self._cache.move_to_end(key)
-            # Evict by entry count first
-            while len(self._cache) >= self.max_size:
+            # A replacement does not increase the entry count.
+            while not is_update and len(self._cache) >= self.max_size:
                 self._evict_one_locked()
             # Then evict by byte limit
             self._evict_for_bytes_locked(value_bytes)

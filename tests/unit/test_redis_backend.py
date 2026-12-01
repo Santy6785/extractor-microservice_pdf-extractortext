@@ -201,3 +201,48 @@ def test_close_releases_redis_client():
 
     assert client.closed is True
     assert backend._client is None
+
+
+def test_redis_recovers_after_cooldown_expires(monkeypatch):
+    """Redis is retried after cooldown and resumes serving cache operations."""
+
+    class _RecoveringRedis(_RecordingRedis):
+        fail = True
+
+        def get(self, key):
+            if self.fail:
+                raise ConnectionError("redis down")
+            return super().get(key)
+
+        def set(self, key, value, ex=None):
+            if self.fail:
+                raise ConnectionError("redis down")
+            return super().set(key, value, ex=ex)
+
+    client = _RecoveringRedis()
+    backend = RedisCacheBackend(
+        settings=Settings(REDIS_FAILURE_COOLDOWN=5.0),
+        client=client,
+    )
+    now = [100.0]
+    monkeypatch.setattr(backend, "_now", lambda: now[0])
+
+    value = ExtractResponse(content="recovered", page_count=1)
+
+    # First Redis operation fails and starts the cooldown.
+    assert backend.lookup("key") == (None, "error")
+    assert backend.status() == "redis:degraded"
+
+    # Calls during cooldown fail open without touching Redis.
+    now[0] = 104.0
+    assert backend.lookup("key") == (None, "bypass")
+    assert client.set_calls == []
+
+    # Once cooldown expires, the same client is retried and cache works again.
+    client.fail = False
+    now[0] = 106.0
+    assert backend.store("key", value, ttl=30) == "ok"
+    cached, status = backend.lookup("key")
+    assert status == "hit"
+    assert cached == value
+    assert backend.status() == "redis:ok"
