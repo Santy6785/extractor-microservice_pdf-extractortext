@@ -22,6 +22,7 @@ def _wait_for_file(path: Path, process: subprocess.Popen, timeout: float = 5.0) 
     raise AssertionError(f"timed out waiting for {path.name}")
 
 
+@pytest.mark.skipif(os.name != "posix" or not Path("/bin/sh").exists(), reason="requires a POSIX shell")
 @pytest.mark.parametrize("shutdown_signal", [signal.SIGTERM, signal.SIGINT])
 def test_entrypoint_deregisters_and_forwards_shutdown_signal(tmp_path, shutdown_signal):
     root = Path(__file__).resolve().parents[1]
