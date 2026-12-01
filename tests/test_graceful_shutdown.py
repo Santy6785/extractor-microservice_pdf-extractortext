@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 import asyncio
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from app.api.v1.endpoints import is_shutting_down
@@ -24,6 +26,7 @@ from app.core.signals import (
     get_active_extractions,
 )
 from app.main import app
+import app.main as main_module
 
 
 def _reset_state() -> None:
@@ -110,3 +113,14 @@ def test_shutting_down_persists_across_calls():
         assert is_shutting_down() is True  # sigue True en siguiente llamada
     finally:
         _reset_state()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_closes_cache_after_drain(monkeypatch):
+    closed = []
+    monkeypatch.setattr(main_module.cache, "close", lambda: closed.append(True))
+
+    async with main_module.lifespan(app):
+        pass
+
+    assert closed == [True]
