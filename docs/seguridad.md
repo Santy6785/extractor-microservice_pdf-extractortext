@@ -7,12 +7,12 @@ Este documento describe cómo se escanea el Extractor, cómo leer los reportes, 
 | Objeto | Herramienta | Salida |
 |---|---|---|
 | Imagen Docker (`extractor:ci`) | Grype | JSON, SARIF |
-| Dependencias del proyecto (`uv.lock`, `pyproject.toml`) | Grype (`dir:`) | JSON |
+| Dependencias del proyecto (`uv.lock`, `pyproject.toml`) | Grype (`dir:`) | JSON, SARIF |
 | SBOM de la imagen | Syft | CycloneDX JSON, SPDX JSON |
 | Secretos en la imagen exportada | Gitleaks (`dir`) | JSON |
 | Secretos en el historial del repositorio | Gitleaks (`git`) | JSON |
 
-El workflow es `.github/workflows/security.yml`. Corre en cada push a `main`, en cada pull request, semanalmente (lunes 06:17 UTC) y a demanda. Los reportes se publican como artifact `security-reports-<sha>` durante 30 días. El SARIF también se sube a Code Scanning; si el repositorio no tiene GitHub Advanced Security, ese paso no bloquea.
+El workflow es `.github/workflows/security.yml`. Corre en cada push a `main`, en cada pull request, semanalmente (lunes 06:17 UTC) y a demanda. Los reportes se publican como artifact `security-reports-<sha>` durante 30 días. Los SARIF de la imagen y de las dependencias se suben a Code Scanning en categorías separadas; si el repositorio no tiene GitHub Advanced Security, esos pasos no bloquean.
 
 ## Política de severidad
 
@@ -24,32 +24,90 @@ El workflow es `.github/workflows/security.yml`. Corre en cada push a `main`, en
 
 Los gates del workflow son `--fail-on critical` y `--fail-on high --only-fixed`, para la imagen y para las dependencias. Un hallazgo High sin fix no bloquea, pero aparece en el reporte y en Code Scanning.
 
-## Escaneo local con Docker
+## Escaneo local con Docker (Windows PowerShell)
 
-Desde la raíz del repositorio, en PowerShell:
+Requisitos: Docker Desktop en ejecución, Python 3.11+ y el repositorio abierto en PowerShell. Ejecutar todos los comandos desde la raíz del repositorio para que Grype encuentre `.grype.yaml`.
+
+### 1. Validar excepciones antes de escanear
 
 ```powershell
-docker build -t extractor:local .
-New-Item -ItemType Directory -Force reports | Out-Null
-docker save extractor:local -o image.tar
-
-# Reporte completo en JSON y SARIF
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o json --file /work/reports/grype-image.json
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o sarif --file /work/reports/grype-image.sarif
-
-# SBOM (CycloneDX y SPDX)
-docker run --rm -v "${PWD}:/work" -w /work anchore/syft:v1.57.2 docker-archive:/work/image.tar -o cyclonedx-json=/work/reports/sbom.cdx.json -o spdx-json=/work/reports/sbom.spdx.json
-
-# Mismo criterio que el gate del CI
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar --fail-on critical
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar --fail-on high --only-fixed
-
-Remove-Item image.tar
+python scripts/security_exceptions.py --check
+uv run pytest -q tests/unit/test_security_exceptions.py
 ```
 
-Para el escaneo de dependencias, reemplazar la fuente por `dir:/work` y agregar `--exclude './.git/**' --exclude './reports/**'`.
+El comando de validación falla si hay campos inválidos, IDs duplicados, fechas incorrectas, excepciones vencidas, vencimientos superiores a 90 días o diferencias entre `security/exceptions.json` y `.grype.yaml`.
 
-`.grype.yaml` se lee desde el directorio de trabajo, así que los comandos anteriores lo aplican cuando se ejecutan desde la raíz.
+Para regenerar el archivo derivado después de editar la fuente:
+
+```powershell
+python scripts/security_exceptions.py --write
+python scripts/security_exceptions.py --check
+```
+
+### 2. Construir y exportar la imagen
+
+```powershell
+docker build --pull -t extractor:local .
+New-Item -ItemType Directory -Force reports | Out-Null
+docker save extractor:local -o reports/image.tar
+```
+
+### 3. Grype: imagen Docker y dependencias Python
+
+Los siguientes comandos generan JSON y SARIF para ambas fuentes. Los archivos quedan en `reports/`.
+
+```powershell
+# Imagen Docker: JSON y SARIF
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar -o json --file /work/reports/grype-image.json
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar -o sarif --file /work/reports/grype-image.sarif
+
+# Dependencias Python y archivos de lock: JSON y SARIF
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --exclude './.git/**' --exclude './reports/**' -o json --file /work/reports/grype-deps.json
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --exclude './.git/**' --exclude './reports/**' -o sarif --file /work/reports/grype-deps.sarif
+```
+
+### 4. Ejecutar los gates bloqueantes del CI
+
+La política es Critical con o sin fix y High solo cuando hay fix disponible. Repetir los cuatro comandos; un resultado distinto de cero indica que el gate encontró vulnerabilidades que bloquean CI.
+
+```powershell
+# Imagen Docker
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar --fail-on critical
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar --fail-on high --only-fixed
+
+# Dependencias Python
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --exclude './.git/**' --exclude './reports/**' --fail-on critical
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 dir:/work --exclude './.git/**' --exclude './reports/**' --fail-on high --only-fixed
+```
+
+### 5. SBOM con Syft
+
+```powershell
+docker run --rm -v "${PWD}:/work" -w /work anchore/syft:v1.57.2 docker-archive:/work/reports/image.tar -o cyclonedx-json=/work/reports/sbom.cdx.json -o spdx-json=/work/reports/sbom.spdx.json
+```
+
+### 6. Gitleaks: imagen y repositorio
+
+```powershell
+# Exportar el filesystem de la imagen a reports/rootfs
+$containerId = docker create extractor:local
+New-Item -ItemType Directory -Force reports/rootfs | Out-Null
+docker export $containerId -o reports/image-rootfs.tar
+docker rm $containerId
+tar -xf reports/image-rootfs.tar -C reports/rootfs
+
+# Secretos en la imagen
+docker run --rm -v "${PWD}/reports/rootfs:/src:ro" -v "${PWD}/reports:/out" zricethezav/gitleaks:v8.30.1 dir /src --redact --exit-code 1 -f json -r /out/gitleaks-image.json
+
+# Secretos en el historial Git (requiere el historial local completo)
+docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redact --exit-code 1 -f json -r /repo/reports/gitleaks-repo.json
+```
+
+### 7. Limpiar archivos temporales (opcional)
+
+```powershell
+Remove-Item reports/image.tar, reports/image-rootfs.tar -ErrorAction SilentlyContinue
+```
 
 ## Cómo leer un reporte
 
