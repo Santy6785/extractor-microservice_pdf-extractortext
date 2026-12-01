@@ -109,6 +109,17 @@ class RedisCacheBackend:
         """Known health for /health/ready: no network probe, only recorded state."""
         return "redis:degraded" if self._in_cooldown() else "redis:ok"
 
+    def close(self) -> None:
+        """Close the Redis client and its connection pool during application shutdown."""
+        with self._client_lock:
+            client = self._client
+            self._client = None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                logger.warning("Failed to close Redis client cleanly", exc_info=True)
+
     # Convenience wrappers kept for callers that only need the value.
     def get(self, key: str) -> ExtractResponse | None:
         return self.lookup(key)[0]
