@@ -50,3 +50,13 @@ def test_dockerfile_cmd_uses_uvicorn_not_uv_run():
     cmd_line = cmd_lines[-1]
     assert "uvicorn" in cmd_line
     assert "uv run" not in cmd_line
+
+
+def test_compose_applies_configured_uvicorn_graceful_timeout():
+    compose = (_repo_root() / "docker-compose.yml").read_text()
+    dockerfile = (_repo_root() / "Dockerfile").read_text()
+
+    # Compose overrides Dockerfile CMD, so it must pass the same bounded timeout.
+    assert "--timeout-graceful-shutdown" in compose
+    assert "${SHUTDOWN_DRAIN_TIMEOUT:-25}" in compose
+    assert "--timeout-graceful-shutdown" in dockerfile
