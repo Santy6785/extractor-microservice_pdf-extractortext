@@ -76,3 +76,15 @@ def test_health_ready_timeout(client, monkeypatch):
         assert resp.headers.get("retry-after") == "5"
     finally:
         health_module.settings.READY_CHECK_TIMEOUT = 1.0
+
+
+def test_health_ready_draining_returns_503(client):
+    lifecycle.start_draining()
+    try:
+        resp = client.get("/health/ready")
+        assert resp.status_code == 503
+        body = resp.json()
+        assert body["lifecycle"] == "draining"
+        assert "shutting down" in body["detail"]
+    finally:
+        lifecycle.force_mode("running")
