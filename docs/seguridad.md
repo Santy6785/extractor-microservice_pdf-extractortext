@@ -48,7 +48,7 @@ python scripts/security_exceptions.py --check
 ```powershell
 docker build --pull -t extractor:local .
 New-Item -ItemType Directory -Force reports | Out-Null
-docker save extractor:local -o image.tar
+docker save extractor:local -o reports/image.tar
 ```
 
 ### 3. Grype: imagen Docker y dependencias Python
@@ -57,7 +57,7 @@ Los siguientes comandos generan JSON y SARIF para ambas fuentes. Los archivos qu
 
 ```powershell
 # Imagen Docker: JSON y SARIF
-docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o json --file /work/reports/grype-image.json
+docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/reports/image.tar -o json --file /work/reports/grype-image.json
 docker run --rm -v "${PWD}:/work" -w /work anchore/grype:v0.122.1 docker-archive:/work/image.tar -o sarif --file /work/reports/grype-image.sarif
 
 # Dependencias Python y archivos de lock: JSON y SARIF
@@ -105,7 +105,7 @@ docker run --rm -v "${PWD}:/repo" zricethezav/gitleaks:v8.30.1 git /repo --redac
 ### 7. Limpiar archivos temporales (opcional)
 
 ```powershell
-Remove-Item image.tar, reports/image-rootfs.tar -ErrorAction SilentlyContinue
+Remove-Item reports/image.tar, reports/image-rootfs.tar -ErrorAction SilentlyContinue
 ```
 
 ## Cómo leer un reporte
