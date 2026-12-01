@@ -19,5 +19,4 @@ reports
 *.tar
 *.pdf
 tests/stress/*.bin
-entrypoint-consul.sh
 sitecustomize.py

@@ -21,6 +21,7 @@ RUN groupadd --system --gid 10001 app \
 # Versiones fijadas: al actualizar la base, revisar si estos pins siguen siendo necesarios.
 RUN apt-get update \
  && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends curl \
  && rm -rf /var/lib/apt/lists/* \
  && uv pip install --system --no-cache \
       pip==26.2.0 setuptools==84.1.0 wheel==0.46.2 jaraco.context==6.1.0
@@ -33,6 +34,10 @@ RUN uv sync --frozen --no-dev --no-install-project --no-cache
 
 # Código de la aplicación: propiedad de root, legible pero no modificable por el usuario app
 COPY app/ ./app
+
+COPY entrypoint-consul.sh /entrypoint-consul.sh
+
+RUN chmod 755 /entrypoint-consul.sh
 
 # Ensure the venv is on the PATH; HOME y caché en /tmp (escribibles por el usuario app)
 ENV PATH="/app/.venv/bin:$PATH" \
