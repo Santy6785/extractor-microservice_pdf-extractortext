@@ -7,7 +7,6 @@ import json
 from datetime import date
 from pathlib import Path
 
-import pytest
 
 
 MODULE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "security_exceptions.py"
