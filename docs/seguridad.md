@@ -7,12 +7,12 @@ Este documento describe cómo se escanea el Extractor, cómo leer los reportes, 
 | Objeto | Herramienta | Salida |
 |---|---|---|
 | Imagen Docker (`extractor:ci`) | Grype | JSON, SARIF |
-| Dependencias del proyecto (`uv.lock`, `pyproject.toml`) | Grype (`dir:`) | JSON |
+| Dependencias del proyecto (`uv.lock`, `pyproject.toml`) | Grype (`dir:`) | JSON, SARIF |
 | SBOM de la imagen | Syft | CycloneDX JSON, SPDX JSON |
 | Secretos en la imagen exportada | Gitleaks (`dir`) | JSON |
 | Secretos en el historial del repositorio | Gitleaks (`git`) | JSON |
 
-El workflow es `.github/workflows/security.yml`. Corre en cada push a `main`, en cada pull request, semanalmente (lunes 06:17 UTC) y a demanda. Los reportes se publican como artifact `security-reports-<sha>` durante 30 días. El SARIF también se sube a Code Scanning; si el repositorio no tiene GitHub Advanced Security, ese paso no bloquea.
+El workflow es `.github/workflows/security.yml`. Corre en cada push a `main`, en cada pull request, semanalmente (lunes 06:17 UTC) y a demanda. Los reportes se publican como artifact `security-reports-<sha>` durante 30 días. Los SARIF de la imagen y de las dependencias se suben a Code Scanning en categorías separadas; si el repositorio no tiene GitHub Advanced Security, esos pasos no bloquean.
 
 ## Política de severidad
 
