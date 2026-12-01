@@ -32,9 +32,10 @@ Requisitos: Docker Desktop en ejecución, Python 3.11+ y el repositorio abierto 
 
 ```powershell
 python scripts/security_exceptions.py --check
+uv run pytest -q tests/unit/test_security_exceptions.py
 ```
 
-El comando falla si hay campos inválidos, IDs duplicados, fechas incorrectas, excepciones vencidas, vencimientos superiores a 90 días o diferencias entre `security/exceptions.json` y `.grype.yaml`.
+El comando de validación falla si hay campos inválidos, IDs duplicados, fechas incorrectas, excepciones vencidas, vencimientos superiores a 90 días o diferencias entre `security/exceptions.json` y `.grype.yaml`.
 
 Para regenerar el archivo derivado después de editar la fuente:
 
