@@ -150,6 +150,10 @@ fi
 # Mantener el shell como PID 1: captura señales, retira Consul y espera a Uvicorn.
 "$@" &
 APP_PID=$!
+# Cubrir la ventana en la que la señal llega justo al lanzar el proceso hijo.
+if [ "$SHUTTING_DOWN" -eq 1 ]; then
+  kill -TERM "$APP_PID" 2>/dev/null || true
+fi
 APP_EXIT_CODE=0
 
 while :; do
