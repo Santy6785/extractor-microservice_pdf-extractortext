@@ -185,3 +185,19 @@ def test_status_is_degraded_only_during_cooldown():
     assert backend.status() == "redis:ok"
     backend.lookup("k")
     assert backend.status() == "redis:degraded"
+
+
+def test_close_releases_redis_client():
+    class _ClosableRedis:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    client = _ClosableRedis()
+    backend = RedisCacheBackend(client=client)
+    backend.close()
+
+    assert client.closed is True
+    assert backend._client is None

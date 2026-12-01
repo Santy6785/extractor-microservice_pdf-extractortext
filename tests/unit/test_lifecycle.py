@@ -95,3 +95,16 @@ async def test_drain_with_zero_active_returns_zero_immediately():
 def test_global_lifecycle_defaults():
     assert lifecycle.mode == "running"
     assert lifecycle.active == 0
+
+
+@pytest.mark.asyncio
+async def test_drain_waits_until_active_extraction_finishes():
+    lc = Lifecycle()
+    lc.enter()
+
+    drain_task = asyncio.create_task(lc.drain(0.5))
+    await asyncio.sleep(0.05)
+    assert not drain_task.done()
+
+    lc.leave()
+    assert await drain_task == 0

@@ -17,6 +17,7 @@ from app.core.config import Settings
 from app.core.errors import rfc9457_error
 from app.core.lifecycle import lifecycle
 from app.core.observability import RequestIdMiddleware, setup_logging
+from app.services import cache
 
 setup_logging(Settings().LOG_LEVEL)
 
@@ -28,8 +29,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     lifecycle.force_mode("running")
     logger.info("Extractor lifecycle started in running mode")
     yield
-    remaining = await lifecycle.drain(Settings().SHUTDOWN_DRAIN_TIMEOUT)
-    logger.info("Extractor lifespan shutdown complete (remaining_active_extractions=%d)", remaining)
+    try:
+        remaining = await lifecycle.drain(Settings().SHUTDOWN_DRAIN_TIMEOUT)
+        logger.info("Extractor lifespan shutdown complete (remaining_active_extractions=%d)", remaining)
+    finally:
+        cache.close()
 
 
 app = FastAPI(

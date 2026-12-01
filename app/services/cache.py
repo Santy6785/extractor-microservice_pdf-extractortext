@@ -296,6 +296,18 @@ def get_backend(settings: Settings | None = None) -> CacheBackend | None:
     return _local_backend
 
 
+def close() -> None:
+    """Release the process-wide Redis backend, if it was initialized."""
+    global _redis_backend, _redis_backend_key
+    with _backend_lock:
+        backend = _redis_backend
+        _redis_backend = None
+        _redis_backend_key = None
+    close_backend = getattr(backend, "close", None)
+    if callable(close_backend):
+        close_backend()
+
+
 def cache_status(settings: Settings) -> str:
     """Known state of the cache backend for /health/ready (no network probe)."""
     if settings.EXTRACT_CACHE_BACKEND == "none" or settings.extract_cache_size <= 0:
@@ -349,6 +361,7 @@ __all__ = [
     "LRUCache",
     "LocalCacheBackend",
     "cache_status",
+    "close",
     "clear",
     "default_cache",
     "extractor_version",

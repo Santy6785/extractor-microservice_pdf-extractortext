@@ -50,3 +50,16 @@ def test_dockerfile_cmd_uses_uvicorn_not_uv_run():
     cmd_line = cmd_lines[-1]
     assert "uvicorn" in cmd_line
     assert "uv run" not in cmd_line
+
+
+def test_compose_applies_configured_uvicorn_graceful_timeout():
+    compose = (_repo_root() / "docker-compose.yml").read_text()
+    standalone = (_repo_root() / "docker-compose.standalone.yml").read_text()
+    dockerfile = (_repo_root() / "Dockerfile").read_text()
+
+    # Both Compose files override or define the command explicitly.
+    for config in (compose, standalone):
+        assert 'command: ["uvicorn", "app.main:app"' in config
+        assert "--timeout-graceful-shutdown" in config
+        assert "${SHUTDOWN_DRAIN_TIMEOUT:-25}" in config
+    assert "--timeout-graceful-shutdown" in dockerfile

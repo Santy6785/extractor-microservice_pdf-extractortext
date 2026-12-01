@@ -19,6 +19,7 @@ from app.services.cache import (
     inflight,
     make_cache_key,
 )
+from app.services import cache as cache_module
 
 
 def test_extractor_version_format():
@@ -212,3 +213,21 @@ def test_cache_module_no_fastapi_import():
 
 def test_cache_protocol_is_protocol():
     assert isinstance(CacheBackend, type) or hasattr(CacheBackend, "_is_protocol")
+
+
+def test_close_releases_and_resets_process_redis_backend(monkeypatch):
+    class _ClosableBackend:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    backend = _ClosableBackend()
+    monkeypatch.setattr(cache_module, "_redis_backend", backend)
+    monkeypatch.setattr(cache_module, "_redis_backend_key", ("redis://example",))
+
+    cache_module.close()
+
+    assert backend.closed is True
+    assert cache_module._redis_backend is None
+    assert cache_module._redis_backend_key is None

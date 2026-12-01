@@ -10,7 +10,7 @@ services:
     security_opt:
       - no-new-privileges:true
     entrypoint: ["/entrypoint-consul.sh"]
-    command: ["uv", "run", "--no-sync", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "80", "--no-access-log"]
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "80", "--no-access-log", "--timeout-graceful-shutdown", "${SHUTDOWN_DRAIN_TIMEOUT:-25}"]
     environment:
       - EXTRACT_CONCURRENCY=${EXTRACT_CONCURRENCY:-3}
       - EXTRACT_QUEUE_TIMEOUT=${EXTRACT_QUEUE_TIMEOUT:-10}

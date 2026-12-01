@@ -22,14 +22,25 @@ El microservicio Extractor se registra en Consul al arrancar mediante `entrypoin
 
 **Estado:** passing (verificado)
 
-### Pruebas NO ejecutadas
+### Apagado ordenado
 
-| Paso | Acción | Estado | Motivo |
-|------|--------|--------|--------|
-| Detener instancia y verificar retiro automático | ❌ No ejecutado | Evitar indisponibilidad de servicios |
-| Reiniciar instancia y verificar re-registro | ❌ No ejecutado | Evitar indisponibilidad de servicios |
+El entrypoint permanece como PID 1 y ejecuta Uvicorn como proceso hijo. Al recibir `SIGTERM` o `SIGINT`:
 
-**Comportamiento esperado (no verificado):**
-- Al detener un contenedor, Consul marca el check como `critical` tras fallos consecutivos
-- Tras `deregister_critical_service_after` (30s), elimina el registro automáticamente
-- Al reiniciar, `entrypoint-consul.sh` re-registra la instancia automáticamente
+1. El shell ejecuta el trap y solicita el desregistro explícito en Consul.
+2. La llamada de desregistro tiene un límite de 3 segundos.
+3. El entrypoint reenvía `SIGTERM` al proceso hijo y espera su finalización.
+4. Uvicorn deja de aceptar conexiones y aplica `--timeout-graceful-shutdown`, configurado desde `SHUTDOWN_DRAIN_TIMEOUT` (25s por defecto).
+5. FastAPI completa el `lifespan`, espera el drenaje restante y cierra el cliente/pool Redis si fue inicializado.
+
+Compose configura `stop_grace_period: 30s`: 25 segundos para el apagado de Uvicorn y hasta 3 segundos para el desregistro de Consul.
+
+La prueba automatizada `tests/test_entrypoint_consul_shutdown.py` simula Consul mediante un stub de `curl`, envía `SIGTERM` y `SIGINT` al entrypoint, y verifica el desregistro y la terminación del proceso hijo. Esta prueba no reemplaza una prueba end-to-end contra un agente Consul real.
+
+### Pruebas de Consul real pendientes
+
+| Paso | Acción | Estado |
+|------|--------|--------|
+| Detener instancia y verificar retiro en Consul Catalog | Pendiente de validación local |
+| Reiniciar instancia y verificar re-registro | Pendiente de validación local |
+
+El healthcheck de Consul continúa configurado en `/health`; el desregistro explícito del entrypoint evita esperar a que el check pase a `critical` y venza `DeregisterCriticalServiceAfter`.
