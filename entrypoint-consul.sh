@@ -21,8 +21,8 @@
 #   1. Espera a que Consul esté disponible
 #   2. Obtiene la IP del contenedor dinámicamente (hostname -i)
 #   3. Registra la instancia en Consul con ID único, healthcheck y tags Traefik
-#   4. Ejecuta la aplicación como proceso principal
-#   5. Al recibir SIGTERM/SIGINT, desregistra la instancia y termina
+#   4. Ejecuta la aplicación como proceso hijo y permanece como PID 1
+#   5. Al recibir SIGTERM/SIGINT, desregistra, reenvía SIGTERM y espera al hijo
 # ==============================================================================
 
 set -e
