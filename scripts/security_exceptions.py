@@ -71,6 +71,9 @@ def validate(entries: list, today: dt.date) -> tuple[list, list, list]:
         expires = _parse_date(e["expires"], "expires", eid, errors)
         if created is None or expires is None:
             continue
+        if created > today:
+            errors.append(f"{eid}: 'created' no puede estar en el futuro")
+            continue
         if expires <= created:
             errors.append(f"{eid}: 'expires' debe ser posterior a 'created'")
             continue
