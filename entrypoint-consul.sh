@@ -105,25 +105,66 @@ register_service() {
 
 # --- Función: desregistrar de Consul ---
 deregister_service() {
+  [ "$CONSUL_DEREGISTERED" -eq 1 ] && return 0
+  CONSUL_DEREGISTERED=1
   echo "[Consul] Desregistrando servicio '${SERVICE_ID}'..."
   # shellcheck disable=SC2086
-  curl -sf -X PUT ${AUTH_HEADER} \
-    "${CONSUL_BASE}/v1/agent/service/deregister/${SERVICE_ID}" > /dev/null 2>&1 || true
-  echo "[Consul] Desregistro completado para '${SERVICE_ID}'."
+  if curl -sf --connect-timeout 1 --max-time 3 -X PUT ${AUTH_HEADER} \
+    "${CONSUL_BASE}/v1/agent/service/deregister/${SERVICE_ID}" > /dev/null 2>&1; then
+    echo "[Consul] Desregistro completado para '${SERVICE_ID}'."
+  else
+    echo "[Consul] Advertencia: no se pudo desregistrar '${SERVICE_ID}'." >&2
+  fi
 }
 
 # --- Manejador de señales para desregistro ordenado ---
+APP_PID=""
+SHUTTING_DOWN=0
+CONSUL_DEREGISTERED=0
+
 handle_shutdown() {
+  [ "$SHUTTING_DOWN" -eq 1 ] && return
+  SHUTTING_DOWN=1
   echo "[Consul] Señal recibida, iniciando desregistro ordenado..."
   deregister_service
-  exit 0
+  if [ -n "$APP_PID" ]; then
+    kill -TERM "$APP_PID" 2>/dev/null || true
+  fi
 }
 
 trap handle_shutdown TERM INT
 
 # --- Ejecución principal ---
 wait_for_consul || true
-register_service
+if [ "$SHUTTING_DOWN" -eq 1 ]; then
+  deregister_service
+  exit 0
+fi
 
-# Ejecutar la aplicación como proceso principal (recibe las señales)
-exec "$@"
+register_service
+if [ "$SHUTTING_DOWN" -eq 1 ]; then
+  deregister_service
+  exit 0
+fi
+
+# Mantener el shell como PID 1: captura señales, retira Consul y espera a Uvicorn.
+"$@" &
+APP_PID=$!
+APP_EXIT_CODE=0
+
+while :; do
+  if wait "$APP_PID"; then
+    APP_EXIT_CODE=0
+  else
+    APP_EXIT_CODE=$?
+  fi
+
+  # wait puede interrumpirse al ejecutar el trap; seguir esperando al hijo.
+  if [ "$SHUTTING_DOWN" -eq 1 ] && kill -0 "$APP_PID" 2>/dev/null; then
+    continue
+  fi
+  break
+done
+
+deregister_service
+exit "$APP_EXIT_CODE"
