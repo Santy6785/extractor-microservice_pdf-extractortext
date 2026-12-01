@@ -231,3 +231,19 @@ def test_close_releases_and_resets_process_redis_backend(monkeypatch):
     assert backend.closed is True
     assert cache_module._redis_backend is None
     assert cache_module._redis_backend_key is None
+
+
+def test_lru_replacing_existing_key_does_not_evict_another_entry():
+    """Replacing a key updates its value and recency without reducing capacity."""
+    c = LRUCache(max_size=2)
+    original = ExtractResponse(content="original", page_count=1)
+    replacement = ExtractResponse(content="replacement", page_count=1)
+    other = ExtractResponse(content="other", page_count=1)
+
+    c.put("k1", original)
+    c.put("k2", other)
+    c.put("k1", replacement)
+
+    assert len(c) == 2
+    assert c.get("k1") == replacement
+    assert c.get("k2") == other
